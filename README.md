@@ -8,10 +8,10 @@
 
 | 节点 | 主控与关键外设 | 角色与终端电阻 |
 | --- | --- | --- |
-| `master-g0b1/` | `STM32G0B1CBT6`（64 MHz，8 MHz HSE，FreeRTOS CMSIS-V2，HAL 时基 `TIM14`，`FDCAN1 PB8/PB9` + `TJA1051T/3`） | 主站调度、心跳监控、TX Queue 急停抢占、自动化测试主机（中间节点，拔除 120 Ω 终端） |
-| `slave-f405/` | `STM32F405RGT6`（8 MHz HSE，`TMC2209 + MT6701`，真隔离 CAN `B0505S-1WR3 + CA-IS3742HN + TJA1050T`） | 闭环步进直线从站与硬限位/EN 切力矩联锁节点（右端，保留 120 Ω 终端） |
-| 外部从站 `foc-joint-servo` | `STM32G431CBU6`（170 MHz，20 kHz FOC，`SIT1050T` 经典 CAN） | 旋转关节从站，保留板载 120 Ω 终端（左端） |
-| 旁路监控与流量注入 | PCAN 兼容 USB-CAN（经典 CAN 500 kbps，支路 `< 15 cm`，拔除 120 Ω 终端） | 70～80% 背景负载注入、报文记录与自动化验收脚本 |
+| `master‑g0b1/` | `STM32G0B1CBT6`（64 MHz HSE、FreeRTOS、`TIM14`、`FDCAN1` + `TJA1051T/3`） | 主站调度、TX Queue 急停抢占（中间，拔除 120 Ω） |
+| `slave‑f405/` | `STM32F405RGT6`（`TMC2209 + MT6701`、真隔离 `B0505S + CA-IS3742 + TJA1050`） | 闭环步进从站与限位/EN 切力矩（右端，保留 120 Ω） |
+| `foc‑joint‑servo` | `STM32G431CBU6`（170 MHz、20 kHz FOC、`SIT1050T` 经典 CAN） | 旋转关节外部从站（左端，保留板载 120 Ω） |
+| `USB‑CAN` 旁路 | PCAN 兼容 USB-CAN（500 kbps、支路 `< 15 cm`） | 70～80% 背景负载注入与自动验收（拔除 120 Ω） |
 
 ## 仓库目录结构
 
