@@ -13,6 +13,14 @@
 | `foc‑joint‑servo` | `STM32G431CBU6`（170 MHz、20 kHz FOC、`SIT1050T` 经典 CAN） | 旋转关节外部从站（左端，保留板载 120 Ω） |
 | `USB‑CAN` 旁路 | PCAN 兼容 USB-CAN（500 kbps、支路 `< 15 cm`） | 70～80% 背景负载注入与自动验收（拔除 120 Ω） |
 
+### 三维硬件拓扑与装配评审（在线交互）
+
+> 以下视图为**桌面拓扑、五端子接线与电机同轴装配评审模型**（单文件 Three.js，可旋转、拆解与单板特写）；三板整线 60 Ω、隔离地及联调通信实测正在推进中，不作为实测验收结论。
+
+- **在线 3D 交互打开**：[三板 CAN 联调与同轴装配三维评审](https://liucoder317.github.io/demos/can-3board-review.html)
+
+[![三板 CAN 联调与同轴装配桌面总览](docs/assets/can-3board-review-preview.png)](https://liucoder317.github.io/demos/can-3board-review.html)
+
 ## 仓库目录结构
 
 ```text
