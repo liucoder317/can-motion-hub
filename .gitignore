@@ -1,0 +1,36 @@
+# Keil MDK build outputs
+master-g0b1/MDK-ARM/master-g0b1/
+slave-f405/MDK-ARM/slave-f405/
+*.o
+*.d
+*.crf
+*.axf
+*.hex
+*.bin
+*.map
+*.lst
+*.dep
+*.lnp
+*.htm
+*.iex
+*.__i
+*._ia
+
+# Keil user / debug state
+*.uvoptx
+*.uvguix.*
+**/MDK-ARM/DebugConfig/
+EventRecorderStub.scvd
+JLinkLog.txt
+JLinkSettings.ini
+**/MDK-ARM/build.log
+
+# CubeMX & IDE local files
+**/.mxproject
+.vscode/
+
+# Host unit tests & Python cache
+tests/build/
+tests/*.exe
+__pycache__/
+*.pyc
