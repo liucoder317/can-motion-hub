@@ -93,6 +93,8 @@ int main(void)
   MX_USART1_UART_Init();
   MX_FDCAN1_Init();
   /* USER CODE BEGIN 2 */
+  /* The running control task binds consumers before enabling notifications. */
+  HAL_NVIC_DisableIRQ(TIM16_FDCAN_IT0_IRQn);
 
   /* USER CODE END 2 */
 

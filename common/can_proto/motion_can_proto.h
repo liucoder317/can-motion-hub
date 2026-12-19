@@ -8,20 +8,27 @@
 #define MOTION_CAN_NODE_BROADCAST (0x00U)    /* 广播 / G0B1 主站 */
 #define MOTION_CAN_NODE_FOC_G431 (0x01U)     /* G431 FOC 旋转关节从站 */
 #define MOTION_CAN_NODE_STEPPER_F405 (0x02U) /* F405 闭环步进直线从站 */
+#define MOTION_CAN_NODE_BMS (0x03U)          /* 预留：独立低压 BMS / 电源安全监控节点 */
 #define MOTION_CAN_NODE_MAX (0x7FU)          /* 标准 CANopen 兼容节点号上限 */
 
 /* 11-bit 标准帧 CAN ID 定义（低 ID 高仲裁优先级） */
-#define MOTION_CAN_ID_ESTOP (0x000U)         /* G0B1 -> All，全网急停/安全封波，DLC=2 */
-#define MOTION_CAN_ID_EMCY_FOC (0x081U)      /* G431 -> G0B1，EMCY 故障抢占帧，DLC=4 */
-#define MOTION_CAN_ID_EMCY_STEPPER (0x082U)  /* F405 -> G0B1，EMCY 故障抢占帧，DLC=4 */
-#define MOTION_CAN_ID_TPDO1_FOC (0x181U)     /* G431 -> G0B1，200 Hz 实时反馈帧，DLC=8 */
-#define MOTION_CAN_ID_TPDO1_STEPPER (0x182U) /* F405 -> G0B1，100 Hz 实时反馈帧，DLC=8 */
-#define MOTION_CAN_ID_RPDO1_FOC (0x201U)     /* G0B1 -> G431，200 Hz MIT 控制帧，DLC=8 */
-#define MOTION_CAN_ID_RPDO1_STEPPER (0x202U) /* G0B1 -> F405，100 Hz 步进控制帧，DLC=8 */
-#define MOTION_CAN_ID_CTRL_FOC (0x301U)      /* G0B1 -> G431，精简 CiA 402 管理帧，DLC=8 */
-#define MOTION_CAN_ID_CTRL_STEPPER (0x302U)  /* G0B1 -> F405，精简 CiA 402 管理帧，DLC=8 */
-#define MOTION_CAN_ID_RPDO2_POS_FOC (0x401U) /* G0B1 -> G431，单位置控制帧，DLC=8 */
-#define MOTION_CAN_ID_HEARTBEAT (0x700U)     /* G0B1 -> All，10 Hz 主站保活帧，DLC=2 */
+#define MOTION_CAN_ID_ESTOP (0x000U)                /* G0B1 -> All，全网急停/安全封波，DLC=2 */
+#define MOTION_CAN_ID_EMCY_FOC (0x081U)             /* G431 -> G0B1，EMCY 故障抢占帧，DLC=4 */
+#define MOTION_CAN_ID_EMCY_STEPPER (0x082U)         /* F405 -> G0B1，EMCY 故障抢占帧，DLC=4 */
+#define MOTION_CAN_ID_EMCY_BMS (0x083U)             /* 预留：Node3 -> G0B1，BMS 故障抢占帧，DLC=4 */
+#define MOTION_CAN_ID_TPDO1_FOC (0x181U)            /* G431 -> G0B1，200 Hz 实时反馈帧，DLC=8 */
+#define MOTION_CAN_ID_TPDO1_STEPPER (0x182U)        /* F405 -> G0B1，100 Hz 实时反馈帧，DLC=8 */
+#define MOTION_CAN_ID_TPDO1_BMS (0x183U)            /* 预留：Node3 -> G0B1，BMS 状态反馈帧，DLC=8 */
+#define MOTION_CAN_ID_RPDO1_FOC (0x201U)            /* 旧版电流域 MIT 64-bit 控制帧（保留兼容，默认不开放） */
+#define MOTION_CAN_ID_RPDO1_STEPPER (0x202U)        /* G0B1 -> F405，100 Hz 步进控制帧，DLC=8 */
+#define MOTION_CAN_ID_RPDO1_MIT_TORQUE_FOC (0x211U) /* 预留：G431 新版力矩域 MIT 控制帧（与 0x401 互斥） */
+#define MOTION_CAN_ID_CTRL_FOC (0x301U)             /* G0B1 -> G431，精简 CiA 402 管理帧，DLC=8 */
+#define MOTION_CAN_ID_CTRL_STEPPER (0x302U)         /* G0B1 -> F405，精简 CiA 402 管理帧，DLC=8 */
+#define MOTION_CAN_ID_RPDO2_POS_FOC (0x401U)        /* G0B1 -> G431，单位置控制帧，DLC=8 */
+#define MOTION_CAN_ID_IAP_CTRL_BASE (0x500U)        /* 预留：单分区 CAN IAP 管理帧基址 (0x500 + node_id) */
+#define MOTION_CAN_ID_IAP_DATA_BASE (0x520U)        /* 预留：单分区 CAN IAP 数据分片基址 (0x520 + node_id) */
+#define MOTION_CAN_ID_IAP_RESP_BASE (0x540U)        /* 预留：单分区 CAN IAP 应答状态基址 (0x540 + node_id) */
+#define MOTION_CAN_ID_HEARTBEAT (0x700U)            /* G0B1 -> All，10 Hz 主站保活帧，DLC=2 */
 
 /* 各帧固定 DLC 长度定义（字节） */
 #define MOTION_CAN_DLC_ESTOP (2U)
@@ -30,8 +37,9 @@
 #define MOTION_CAN_DLC_CTRL (8U)
 #define MOTION_CAN_DLC_HEARTBEAT (2U)
 
-/* 单位置模式与指令范围 */
-#define MOTION_CAN_FOC_MODE_POSITION (5U)        /* 管理帧子模式，位置闭环 */
+/* 控制子模式与单位置指令范围 */
+#define MOTION_CAN_FOC_MODE_POSITION (5U)        /* 管理帧子模式，单位置闭环 (0x401) */
+#define MOTION_CAN_FOC_MODE_MIT_TORQUE (6U)      /* 预留：管理帧子模式，力矩域 MIT 阻抗 (0x211) */
 #define MOTION_CAN_POS_VER_FLAGS (0x10U)         /* 版本 1，保留位全零 */
 #define MOTION_CAN_POS_LIMIT_MRAD (1000000)      /* 绝对位置幅值上限，mrad */
 #define MOTION_CAN_POS_MIN_CRAD_S (10U)          /* 非零限速下界，0.01 rad/s */

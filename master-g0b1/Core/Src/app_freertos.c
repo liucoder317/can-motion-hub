@@ -25,6 +25,9 @@
 
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
+#include "master_cfg.h"
+#include "master_tasks.h"
+#include "bsp_can_g0.h"
 
 /* USER CODE END Includes */
 
@@ -45,6 +48,7 @@
 
 /* Private variables ---------------------------------------------------------*/
 /* USER CODE BEGIN Variables */
+static TaskHandle_t volatile overflow_task;
 
 /* USER CODE END Variables */
 /* Definitions for defaultTask */
@@ -70,9 +74,11 @@ void vApplicationStackOverflowHook(TaskHandle_t xTask, signed char *pcTaskName);
 /* USER CODE BEGIN 4 */
 void vApplicationStackOverflowHook(TaskHandle_t xTask, signed char *pcTaskName)
 {
-   /* Run time stack overflow checking is performed if
-   configCHECK_FOR_STACK_OVERFLOW is defined to 1 or 2. This hook function is
-   called if a stack overflow is detected. */
+  (void)pcTaskName;
+  __disable_irq();
+  overflow_task = xTask;
+  BSP_CanG0_Panic();
+  for (;;) { }
 }
 /* USER CODE END 4 */
 
@@ -99,7 +105,12 @@ void MX_FREERTOS_Init(void) {
   /* USER CODE END RTOS_TIMERS */
 
   /* USER CODE BEGIN RTOS_QUEUES */
-  /* add queues, ... */
+  /* Local attributes apply only to the generated creation call below. */
+  static const osThreadAttr_t defaultTask_attributes = {
+    .name = "cliTelemetry",
+    .priority = osPriorityBelowNormal,
+    .stack_size = MASTER_CLI_STACK_B
+  };
   /* USER CODE END RTOS_QUEUES */
 
   /* Create the thread(s) */
@@ -107,7 +118,7 @@ void MX_FREERTOS_Init(void) {
   defaultTaskHandle = osThreadNew(StartDefaultTask, NULL, &defaultTask_attributes);
 
   /* USER CODE BEGIN RTOS_THREADS */
-  /* add threads, ... */
+  if (defaultTaskHandle == NULL || !MasterTasks_Create()) { Error_Handler(); }
   /* USER CODE END RTOS_THREADS */
 
   /* USER CODE BEGIN RTOS_EVENTS */
@@ -126,11 +137,8 @@ void MX_FREERTOS_Init(void) {
 void StartDefaultTask(void *argument)
 {
   /* USER CODE BEGIN StartDefaultTask */
-  /* Infinite loop */
-  for(;;)
-  {
-    osDelay(1);
-  }
+  (void)argument;
+  MasterTasks_Cli();
   /* USER CODE END StartDefaultTask */
 }
 
