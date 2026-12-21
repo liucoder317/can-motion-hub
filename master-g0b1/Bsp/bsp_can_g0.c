@@ -17,6 +17,24 @@ static uint32_t enter(void)
     return mask;
 }
 
+/* 将空闲排母 P1-2 (PA15) 配成急停提交打点脚：0x000 入硬件发送槽拉高，清除/解锁拉低。 */
+static void init_estop_tp(void)
+{
+    GPIO_InitTypeDef tp = {0};
+    __HAL_RCC_GPIOA_CLK_ENABLE();
+    HAL_GPIO_WritePin(GPIOA, GPIO_PIN_15, GPIO_PIN_RESET);
+    tp.Pin = GPIO_PIN_15;
+    tp.Mode = GPIO_MODE_OUTPUT_PP;
+    tp.Pull = GPIO_NOPULL;
+    tp.Speed = GPIO_SPEED_FREQ_VERY_HIGH;
+    HAL_GPIO_Init(GPIOA, &tp);
+}
+
+static void set_estop_tp(bool high)
+{
+    GPIOA->BSRR = high ? (uint32_t)GPIO_PIN_15 : ((uint32_t)GPIO_PIN_15 << 16U);
+}
+
 uint32_t BSP_CanG0_NowMs(void)
 {
     return HAL_GetTick();
@@ -48,6 +66,11 @@ static uint8_t submit(void *ctx, const CanRequest_t *tx)
     header.TxEventFifoControl = FDCAN_NO_TX_EVENTS;
     if ((FDCAN1->CCCR & FDCAN_CCCR_INIT) ||
         HAL_FDCAN_AddMessageToTxFifoQ(&hfdcan1, &header, tx->data) != HAL_OK) { return 0U; }
+    if (tx->id == MOTION_CAN_ID_ESTOP && tx->dlc >= 1U)
+    {
+        if (tx->data[0] == MOTION_CAN_ESTOP_LATCH) { set_estop_tp(true); }
+        else if (tx->data[0] == MOTION_CAN_ESTOP_SAFE_DISABLE) { set_estop_tp(false); }
+    }
     return (uint8_t)HAL_FDCAN_GetLatestTxFifoQRequestBuffer(&hfdcan1);
 }
 
@@ -88,6 +111,7 @@ bool BSP_CanG0_Start(CanReceive_t receive, CanNotify_t notify)
 {
     if (!receive || !notify || running || hfdcan1.Init.TxFifoQueueMode != FDCAN_TX_QUEUE_OPERATION) { return false; }
     NVIC_DisableIRQ(TIM16_FDCAN_IT0_IRQn);
+    init_estop_tp();
     CanCore_Init(&core);
     receive_frame = receive;
     wake_safety = notify;
@@ -232,6 +256,7 @@ bool BSP_CanG0_Release(uint32_t gen)
 {
     const uint32_t mask = enter();
     const bool ok = running && !alerts && CanCore_Release(&core, gen);
+    if (ok) { set_estop_tp(false); }
     __set_PRIMASK(mask);
     return ok;
 }

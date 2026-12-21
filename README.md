@@ -8,7 +8,7 @@
 
 | 节点 | 主控与关键外设 | 角色与终端电阻 |
 | --- | --- | --- |
-| `master‑g0b1/` | `STM32G0B1CBT6`（64 MHz HSE、FreeRTOS、`TIM14`、`FDCAN1` + `TJA1051T/3`） | 主站调度、TX Queue 急停抢占（中间，拔除 120 Ω） |
+| `master‑g0b1/` | `STM32G0B1CBT6`（8 MHz HSE、64 MHz SYSCLK、FreeRTOS、`TIM14`、`FDCAN1` + `TJA1051T/3`） | 主站调度、TX Queue 急停抢占（中间，拔除 120 Ω） |
 | `slave‑f405/` | `STM32F405RGT6`（`TMC2209 + MT6701`、真隔离 `B0505S + CA-IS3742 + TJA1050`） | 闭环步进从站与限位/EN 切力矩（右端，保留 120 Ω） |
 | `foc‑joint‑servo` | `STM32G431CBU6`（170 MHz、20 kHz FOC、`SIT1050T` 经典 CAN） | 旋转关节外部从站（左端，保留板载 120 Ω） |
 | `USB‑CAN` 旁路 | PCAN 兼容 USB-CAN（500 kbps、支路 `< 15 cm`） | 70～80% 背景负载注入与自动验收（拔除 120 Ω） |
@@ -42,9 +42,9 @@ can-motion-hub/
 
 - [x] 仓库骨架初始化与 `common/can_proto/` 共享协议同步
 - [x] `master-g0b1` STM32CubeMX 基础工程与 Keil MDK 骨架生成
-- [ ] `master-g0b1` FreeRTOS 任务编排与 `FDCAN1` TX Queue 驱动（双板 `G0B1 ↔ G431` 联调）
+- [x] `master-g0b1` FreeRTOS 任务编排与 `FDCAN1` TX Queue 驱动（双板 `G0B1 ↔ G431` 联调及 75～80% 负载 30 轮急停延迟实测 `max = 383.7 µs ≤ 1 ms`，详见 [docs/test-log.md](docs/test-log.md)）
 - [ ] `slave-f405` 独立净室固件与真隔离总线接入
-- [ ] 70～80% 真实负载下 `N ≥ 1000` 次急停延迟分布（目标 `≤ 1 ms`）与全项故障注入矩阵报告
+- [ ] 三板通电联调、70～80% 真实负载下 `100～200` / `≥ 1000` 次双轴急停延迟分布（目标 `≤ 1 ms`）与全项故障注入矩阵报告
 
 ## 许可证
 

@@ -6,14 +6,14 @@
 
 ## 1. 硬件基线与物理层约束
 
-> **实现范围**　[共享协议库](../common/can_proto/motion_can_proto.h)与 `G431` 经典 CAN 500 kbps 驱动（`bsp_can` / `servo_can`）已接入目标工程，并已完成 `G431` 单位置闭环（`0x401` / `0x301` / `0x000` / `0x700` / `0x181` / `0x081`）主机单测与 24 V 裸轴全项验收（详见[测试记录](test-log.md)）。
+> **实现范围**　[共享协议库](../common/can_proto/motion_can_proto.h)与 `G431` 经典 CAN 500 kbps 驱动（`bsp_can` / `servo_can`）已接入目标工程，并已完成 `G431` 单位置闭环（`0x401` / `0x301` / `0x000` / `0x700` / `0x181` / `0x081`）主机单测与 24 V 裸轴全项验收（详见 `foc-joint-servo` 仓库 `docs/test-log.md`）。
 >
 > **版本边界（v1.1 兼容 v1.0）**　单位置控制独立使用 `0x401`（版本字 `0x10`，小端序，8-bit 递增滚码）。`0x201`（旧版电流域 MIT 64-bit 紧凑帧）保留原定义与编解码但运行时默认不开放，**严禁在原 ID 上静默更换物理单位**；后续力矩域 MIT 控制独立分配新帧 **`0x211`**，并预留单分区在线升级（`0x500+id / 0x520+id / 0x540+id`）与可选电源安全监控节点（`node_id = 0x03`，`0x083 / 0x183`）。`0x000 SAFE_DISABLE (cmd=2)` 除在运行态安全封波外，亦作为外部急停请求电平的解除信号，但绝不清除已进入的 `FAULT_LATCHED` 锁存态（仍须显式 `0x301 CMD_FAULT_RESET`）。
 
 - **全链路物理层**：仅支持 Classic CAN 2.0（11-bit 标准帧），标称波特率 **500 kbps**，单帧最大 **8 字节**（无 CAN-FD / 无 EtherCAT）。
 - **三板位时序与发送模式（已核实对齐）**：
-  - `STM32G431`（170 MHz，`PA11 = FDCAN1_RX / PA12 = FDCAN1_TX`，`AF9`）：`ClockDivider = DIV1, NominalPrescaler = 17, NominalTimeSeg1 = 16, NominalTimeSeg2 = 3, SJW = 1`（`20 TQ`，采样点 **85.0%**）；`FDCAN1_IT0_IRQn` 抢占优先级固定为 **3**（严格低于 `TIM1_BRK = 0` 与 `ADC1_2 = 1`）；联调目标统一为 `FDCAN_TX_QUEUE_OPERATION (TFQM = 1)` 按 CAN ID 优先级仲裁（单板基线当前仍为 `TX_FIFO`，进入双板联调前切齐）；收发器 `U5` 需 24 V 主电提供 `+5V` 才能通信，`S` 脚直接接地。
-  - `STM32G0B1`（HSE 64 MHz，`FDCAN1`，`PB8 = RX / PB9 = TX`，FreeRTOS 主站）：`PSC = 8, Seg1 = 13, Seg2 = 2, SJW = 1`（`16 TQ`，采样点 **87.5%**），已配置 `FDCAN_TX_QUEUE_OPERATION (TFQM = 1)`。
+  - `STM32G431`（170 MHz，`PA11 = FDCAN1_RX / PA12 = FDCAN1_TX`，`AF9`）：`ClockDivider = DIV1, NominalPrescaler = 17, NominalTimeSeg1 = 16, NominalTimeSeg2 = 3, SJW = 1`（`20 TQ`，采样点 **85.0%**）；`FDCAN1_IT0_IRQn` 抢占优先级固定为 **3**（严格低于 `TIM1_BRK = 0` 与 `ADC1_2 = 1`）；已配置为 `FDCAN_TX_QUEUE_OPERATION (TFQM = 1)` 按 CAN ID 优先级仲裁（历史单板初版基线为 `TX_FIFO`）；收发器 `U5` 需 24 V 主电提供 `+5V` 才能通信，`S` 脚直接接地。
+  - `STM32G0B1`（HSE 8 MHz → PLL/SYSCLK/FDCAN 64 MHz，`FDCAN1`，`PB8 = RX / PB9 = TX`，FreeRTOS 主站）：`PSC = 8, Seg1 = 13, Seg2 = 2, SJW = 1`（`16 TQ`，采样点 **87.5%**），已配置 `FDCAN_TX_QUEUE_OPERATION (TFQM = 1)`。
   - `STM32F405`（HSE 8 MHz → APB1 42 MHz，`CAN1`，`PA11 = RX / PA12 = TX`，板载隔离 CAN）：`PSC = 6, BS1 = 11, BS2 = 2, SJW = 1`（`14 TQ`，采样点 **85.7%**）。
 - **四节点拓扑与终端电阻（免飞线、免拆焊，断电整线阻值 ≈ 60 Ω）**：
   - 物理手拉手顺序：
