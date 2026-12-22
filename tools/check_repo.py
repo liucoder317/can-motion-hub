@@ -2,6 +2,8 @@
 """Check portable C boundaries, generated regions, repository hygiene and static analysis."""
 
 from pathlib import Path
+import hashlib
+import json
 import re
 import shutil
 import subprocess
@@ -12,9 +14,13 @@ APP = 'master-g0b1/App/'
 BSP = 'master-g0b1/Bsp/'
 F4_APP = 'slave-f405/App/'
 F4_BSP = 'slave-f405/Bsp/'
+F4_CORE = 'slave-f405/Core/'
+F4_DRV = 'slave-f405/Drivers/'
 PROTO = 'common/can_proto/'
 CORE = 'master-g0b1/Core/'
-VENDOR = ('master-g0b1/Drivers/', 'master-g0b1/Middlewares/')
+HEAD_VENDOR = ('master-g0b1/Drivers/', 'master-g0b1/Middlewares/')
+VENDOR = ('master-g0b1/Drivers/', 'master-g0b1/Middlewares/', F4_DRV)
+F4_BASELINE = ROOT / 'f405_cubemx_baseline.json'
 PORTABLE = {
     APP + 'hub_master',
     APP + 'master_cfg',
@@ -27,11 +33,12 @@ PORTABLE = {
 }
 STD = {'stdint.h', 'stdbool.h', 'stddef.h', 'string.h', 'limits.h', 'math.h', 'float.h'}
 MARK = re.compile(r'\s*/\*\s*USER CODE (BEGIN|END)\s+(.+?)\s*\*/\s*')
+HUMAN_TODO = re.compile(r'\bTODO\s*\(\s*human\s*\)', re.I)
 LEAK = re.compile(
     r'(?<!\w)(?:[a-z]:[\\/]|file:[/]+|/(?:home|Users|mnt)/)|'
     r'\bco-authored-by\s*:|(?<![a-z0-9_])(?:(?:open[ -]?)?a[.]?i|chat[ -]?gpt|co[ -]?pilot|'
     r'clau(?:de)|code(?:x)|gemi(?:ni))(?![a-z0-9_])|'
-    r'\bM[1-9]\d*(?:[-.]\d+)?\b|\bGate\s+[12]\b|(?:培训机构|课程名|课号|讲师)\s*[:：]|[\u4e00-\u9fff]{2,}(?:大学|学院)|'
+    r'(?<!Cortex-)\bM[1-9]\d*(?:[-.]\d+)?\b|\bGate\s+[12]\b|(?:培训机构|课程名|课号|讲师)\s*[:：]|[\u4e00-\u9fff]{2,}(?:大学|学院)|'
     r'-{5}BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-{5}', re.I)
 
 
@@ -64,6 +71,77 @@ def generated(text):
     return ''.join(result)
 
 
+def sha256_bytes(raw):
+    return hashlib.sha256(raw).hexdigest()
+
+
+def check_f4_cube(files, baseline_files, staged, errors):
+    wt_core = {p for p in files if p.startswith(F4_CORE)}
+    wt_drv = {p for p in files if p.startswith(F4_DRV)}
+    head_core = {p for p in baseline_files if p.startswith(F4_CORE)}
+    head_drv = {p for p in baseline_files if p.startswith(F4_DRV)}
+    idx_files = paths('ls-files', '-z', '--cached')
+    st_core = {p for p in idx_files if p.startswith(F4_CORE)}
+    st_drv = {p for p in idx_files if p.startswith(F4_DRV)}
+    has_staged_f4 = any(p.startswith((F4_CORE, F4_DRV)) for p in staged)
+
+    if not (wt_core or wt_drv or head_core or head_drv or has_staged_f4 or F4_BASELINE.exists()):
+        return
+
+    if F4_BASELINE.exists():
+        data = json.loads(F4_BASELINE.read_text(encoding='utf-8'))
+        exp_core = data.get('core', {})
+        exp_drv = data.get('drivers', {})
+    elif head_core or head_drv:
+        exp_core = {p: sha256_bytes(generated(git('show', 'HEAD:' + p)).encode('utf-8')) for p in sorted(head_core)}
+        exp_drv = {
+            p: sha256_bytes(subprocess.check_output(['git', 'show', 'HEAD:' + p], cwd=ROOT))
+            for p in sorted(head_drv)
+        }
+    else:
+        errors.append('[CubeMX-F4] missing f405_cubemx_baseline.json for uncommitted slave-f405 CubeMX files')
+        return
+
+    if wt_core != set(exp_core):
+        errors.append('[CubeMX-F4] worktree Core file set differs from baseline')
+    for name in sorted(wt_core & set(exp_core)):
+        try:
+            canon = generated((ROOT / name).read_text(encoding='utf-8'))
+            if sha256_bytes(canon.encode('utf-8')) != exp_core[name]:
+                errors.append(f'[CubeMX-F4] {name} modified outside user regions')
+        except (ValueError, OSError) as exc:
+            errors.append(f'[CubeMX-F4] {name} {exc}')
+
+    if wt_drv != set(exp_drv):
+        errors.append('[CubeMX-F4] worktree Drivers file set differs from baseline')
+    for name in sorted(wt_drv & set(exp_drv)):
+        try:
+            if sha256_bytes((ROOT / name).read_bytes()) != exp_drv[name]:
+                errors.append(f'[CubeMX-F4] {name} protected vendor driver changed')
+        except OSError as exc:
+            errors.append(f'[CubeMX-F4] {name} {exc}')
+
+    if has_staged_f4:
+        if st_core != set(exp_core):
+            errors.append('[CubeMX-F4] staged Core file set differs from baseline')
+        for name in sorted(st_core & set(exp_core)):
+            try:
+                canon = generated(git('show', ':' + name))
+                if sha256_bytes(canon.encode('utf-8')) != exp_core[name]:
+                    errors.append(f'[CubeMX-F4] {name} staged outside user regions')
+            except (ValueError, subprocess.CalledProcessError) as exc:
+                errors.append(f'[CubeMX-F4] {name} staged {exc}')
+        if st_drv != set(exp_drv):
+            errors.append('[CubeMX-F4] staged Drivers file set differs from baseline')
+        for name in sorted(st_drv & set(exp_drv)):
+            try:
+                raw = subprocess.check_output(['git', 'show', ':' + name], cwd=ROOT)
+                if sha256_bytes(raw) != exp_drv[name]:
+                    errors.append(f'[CubeMX-F4] {name} staged vendor driver changed')
+            except subprocess.CalledProcessError as exc:
+                errors.append(f'[CubeMX-F4] {name} staged {exc}')
+
+
 def check_cube(files, staged, errors):
     baseline_files = paths('ls-tree', '-rz', '--name-only', 'HEAD')
     baseline = {p for p in baseline_files if p.startswith(CORE)}
@@ -79,10 +157,11 @@ def check_cube(files, staged, errors):
                 errors.append(f'[CubeMX] {name} staged outside user regions')
         except (ValueError, OSError) as exc:
             errors.append(f'[CubeMX] {name} {exc}')
-    for area in VENDOR:
+    for area in HEAD_VENDOR:
         if (any(f.startswith(area) for f in (files - baseline_files) | staged) or
                 git('diff', '--name-only', 'HEAD', '--', area)):
             errors.append(f'[vendor] protected tree changed {area}')
+    check_f4_cube(files, baseline_files, staged, errors)
 
 
 def check_layers(name, text, errors):
@@ -121,10 +200,13 @@ def check_layers(name, text, errors):
 
 
 def check_text(name, text, private, errors):
+    is_c_source = name.endswith(('.c', '.h'))
     for n, line in enumerate(text.splitlines(), 1):
         if LEAK.search(line) or any(s in line.casefold() for s in private):
             errors.append(f'[hygiene] {name}:{n} private reference')
-    if name.startswith((APP, BSP, F4_APP, F4_BSP, PROTO)) and name.endswith(('.c', '.h')):
+        if is_c_source and HUMAN_TODO.search(line):
+            errors.append(f'[todo-human] {name}:{n} unresolved hand-written marker')
+    if name.startswith((APP, BSP, F4_APP, F4_BSP, PROTO)) and is_c_source:
         check_layers(name, text, errors)
 
 
@@ -188,7 +270,7 @@ def main():
         p = ROOT / name
         if (name.startswith(('openspec/', 'tests/build/', 'datasheets/')) or
                 name.startswith('.') and '/' in name and LEAK.search(name.split('/')[0]) or
-                p.name in {'AGENTS.md', '.local_leak_patterns.txt', '.env'} or LEAK.search(p.name) or
+                p.name in {'AGENTS.md', '.local_leak_patterns.txt', '.env', 'f405_cubemx_baseline.json'} or LEAK.search(p.name) or
                 p.suffix.lower() in {'.o', '.d', '.crf', '.exe', '.axf', '.bin', '.hex', '.map', '.log', '.pyc',
                                      '.lst', '.dep', '.lnp', '.htm', '.iex', '.uvoptx'}):
             errors.append(f'[hygiene] forbidden artifact {name}')
