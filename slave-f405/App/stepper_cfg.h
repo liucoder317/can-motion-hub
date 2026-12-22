@@ -1,0 +1,77 @@
+#ifndef STEPPER_CFG_H
+#define STEPPER_CFG_H
+
+/* 步进直线滑台物理与行程常量（8 细分 1600 step/rev，Tr8 导程 8 mm） */
+#define STEPPER_STEPS_PER_REV          (1600U)
+#define STEPPER_STEPS_PER_MM           (200U)
+#define STEPPER_STEPS_PER_001MM        (2U)
+#define STEPPER_STROKE_MAX_001MM       (24000U)
+#define STEPPER_STROKE_MAX_STEPS       (48000)
+#define STEPPER_END_ZONE_STEPS         (20)
+#define STEPPER_END_COMP_MAX_STEPS     (20)
+#define STEPPER_PHYS_MIN_STEPS         (-20)
+#define STEPPER_PHYS_MAX_STEPS         (48020)
+#define STEPPER_COMP_SAT_FAULT_MS      (200U)
+
+/* 编码器物理参数（MT6701 1024 线 ABZ 四倍频，极性符号实测为 -1） */
+#define STEPPER_ENC_CPR                (4096)
+#define STEPPER_ENC_SIGN               (-1)
+
+/* 运动学与脉冲频率限制（10 ms 控制周期） */
+#define STEPPER_CTRL_PERIOD_MS         (10U)
+#define STEPPER_FREQ_MIN_HZ            (500U)
+#define STEPPER_FREQ_MAX_HZ            (5000U)
+#define STEPPER_ACCEL_HZ_PER_10MS      (40U)
+#define STEPPER_DECEL_HZ_PER_10MS      (40U)
+#define STEPPER_QSTOP_DECEL_HZ_10MS    (200U)
+#define STEPPER_DEADBAND_CLOSED_STEPS  (2)
+#define STEPPER_DEADBAND_OPEN_STEPS    (0)
+
+/* 编码器三路独立监测门槛 */
+#define STEPPER_LOSS_WARN_SET_STEPS    (20)
+#define STEPPER_LOSS_WARN_CLR_STEPS    (15)
+#define STEPPER_LOSS_FATAL_STEPS       (200)
+#define STEPPER_DIR_REV_CMD_STEPS      (80)
+#define STEPPER_DIR_REV_ENC_STEPS      (-60)
+#define STEPPER_STALL_CMD_STEPS        (60)
+#define STEPPER_STALL_MIN_ENC_CNT      (8)
+#define STEPPER_IDLE_ENC_JUMP_MAX_CNT  (512)
+
+/* 回零参数与容限 */
+#define STEPPER_HOME_TIMEOUT_MS        (25000U)
+#define STEPPER_HOME_MAX_TOTAL_STEPS   (51200U)
+#define STEPPER_HOME_PRE_MAX_STEPS     (1600U)
+#define STEPPER_HOME_REL_MIN_STEPS     (400U)
+#define STEPPER_HOME_REL_MAX_STEPS     (800U)
+#define STEPPER_HOME_SEEK2_MIN_STEPS   (200U)
+#define STEPPER_HOME_SEEK2_MAX_STEPS   (1200U)
+#define STEPPER_HOME_BACKOFF_HZ        (1000U)
+#define STEPPER_HOME_SEEK1_HZ          (2500U)
+#define STEPPER_HOME_SEEK2_HZ          (500U)
+#define STEPPER_HOME_TOL_MAX_STEPS     (40)
+#define STEPPER_HOME_TAIL_SILENT_MAX   (4)
+#define STEPPER_HOME_TOUCH_DIFF_CNT    (128)
+#define STEPPER_HOME_SETTLE_MS         (50U)
+#define STEPPER_HOME_DEBOUNCE_TRIG_MS  (2U)
+#define STEPPER_HOME_DEBOUNCE_CLR_MS   (10U)
+
+/* 双层看门狗、断电停稳与总线恢复时序 */
+#define STEPPER_WDG_MOTION_MS          (51U)
+#define STEPPER_WDG_SESSION_MS         (301U)
+#define STEPPER_HB_REANCHOR_MIN_MS     (20U)
+#define STEPPER_HB_REANCHOR_MAX_MS     (250U)
+#define STEPPER_QSTOP_ZERO_HOLD_MS     (51U)
+#define STEPPER_QSTOP_TIMEOUT_MS       (501U)
+#define STEPPER_FAULT_RESET_HOLD_MS    (200U)
+#define STEPPER_STANDSTILL_SAMPLES     (21U)
+#define STEPPER_STANDSTILL_ADJ_CNT     (1)
+#define STEPPER_STANDSTILL_P2P_CNT     (2)
+#define STEPPER_COAST_MAX_STEPS        (20)
+#define STEPPER_BUSOFF_BACKOFF_MS      (201U)
+
+/* 硬件限位反馈配置开关（0=原厂无改线配置 A，1=外接 PB13 回读配置 B） */
+#ifndef STEPPER_CFG_HARD_LIMIT_FEEDBACK
+#define STEPPER_CFG_HARD_LIMIT_FEEDBACK (0U)
+#endif
+
+#endif

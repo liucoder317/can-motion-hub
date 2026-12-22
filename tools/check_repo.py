@@ -10,10 +10,21 @@ import sys
 ROOT = Path(__file__).resolve().parents[1]
 APP = 'master-g0b1/App/'
 BSP = 'master-g0b1/Bsp/'
+F4_APP = 'slave-f405/App/'
+F4_BSP = 'slave-f405/Bsp/'
 PROTO = 'common/can_proto/'
 CORE = 'master-g0b1/Core/'
 VENDOR = ('master-g0b1/Drivers/', 'master-g0b1/Middlewares/')
-PORTABLE = {APP + 'hub_master', APP + 'master_cfg', BSP + 'bsp_can_g0_core'}
+PORTABLE = {
+    APP + 'hub_master',
+    APP + 'master_cfg',
+    BSP + 'bsp_can_g0_core',
+    F4_APP + 'stepper_cfg',
+    F4_APP + 'stepper_motion',
+    F4_APP + 'slave_stepper',
+    F4_BSP + 'bsp_can_f4_core',
+    F4_BSP + 'bsp_safety_f4_core',
+}
 STD = {'stdint.h', 'stdbool.h', 'stddef.h', 'string.h', 'limits.h', 'math.h', 'float.h'}
 MARK = re.compile(r'\s*/\*\s*USER CODE (BEGIN|END)\s+(.+?)\s*\*/\s*')
 LEAK = re.compile(
@@ -81,18 +92,31 @@ def check_layers(name, text, errors):
         allowed = STD | {'motion_can_proto.h', Path(stem).name + '.h'}
         if name.startswith(APP):
             allowed.add('master_cfg.h')
+        elif name.startswith(F4_APP):
+            allowed |= {'stepper_cfg.h', 'stepper_motion.h', 'bsp_can_f4_core.h', 'bsp_safety_f4_core.h'}
         for directive in re.findall(r'^\s*#\s*include\b([^\n]*)', code, re.M):
             inc = re.fullmatch(r'\s*[<"]([^">]+)[">]\s*', directive)
             if not inc or inc[1] not in allowed:
                 errors.append(f'[layer] {name} forbidden include {directive.strip()}')
-        if re.search(r'\b(?:HAL_|LL_|__HAL_|FDCAN\d|hfdcan|FreeRTOS|[vx]Task|osThread|osKernel|taskENTER_|portYIELD)', code):
+        if re.search(
+            r'\b(?:HAL_|LL_|__HAL_|FDCAN\d|hfdcan|CAN\d|hcan|TIM\d|htim|DWT|NVIC_|__disable_irq|'
+            r'stm32g0\w*|stm32f4\w*|FreeRTOS|[vx]Task|osThread|osKernel|taskENTER_|portYIELD)',
+            code,
+        ):
             errors.append(f'[layer] {name} platform dependency')
     if name.startswith(APP) and re.search(r'\b(?:stm32g0\w*|HAL_\w+|hfdcan\w*|FDCAN\d|fdcan\.h)\b', code, re.I):
+        errors.append(f'[layer] {name} direct peripheral access')
+    if name.startswith(F4_APP) and re.search(r'\b(?:stm32f4\w*|HAL_\w+|hcan\w*|htim\w*|CAN\d|TIM\d|can\.h|tim\.h)\b', code, re.I):
         errors.append(f'[layer] {name} direct peripheral access')
     if name.startswith(BSP):
         if re.search(r'\b(?:hub_master|master_tasks|master_cfg)\.h\b|\bHAL_FDCAN_GetTxFifoFreeLevel\b', code):
             errors.append(f'[layer] {name} application dependency or FIFO-only capacity check')
         if name.endswith('.h') and re.search(r'\b(?:HAL_StatusTypeDef|\w+_HandleTypeDef|stm32g0\w*)\b', code):
+            errors.append(f'[layer] {name} exposed device types')
+    if name.startswith(F4_BSP):
+        if re.search(r'\b(?:stepper_cfg|stepper_motion|slave_stepper|slave_app)\.h\b', code):
+            errors.append(f'[layer] {name} forbidden application dependency')
+        if name.endswith('.h') and re.search(r'\b(?:HAL_StatusTypeDef|\w+_HandleTypeDef|stm32f4\w*)\b', code):
             errors.append(f'[layer] {name} exposed device types')
 
 
@@ -100,21 +124,53 @@ def check_text(name, text, private, errors):
     for n, line in enumerate(text.splitlines(), 1):
         if LEAK.search(line) or any(s in line.casefold() for s in private):
             errors.append(f'[hygiene] {name}:{n} private reference')
-    if name.startswith((APP, BSP, PROTO)) and name.endswith(('.c', '.h')):
+    if name.startswith((APP, BSP, F4_APP, F4_BSP, PROTO)) and name.endswith(('.c', '.h')):
         check_layers(name, text, errors)
+
+
+def check_headers(files):
+    gcc = shutil.which('gcc')
+    if not gcc:
+        raise RuntimeError('gcc is required for self-contained header checks')
+    headers = sorted(
+        n for n in files
+        if n.endswith('.h') and (n.startswith(PROTO) or n.rsplit('.', 1)[0] in PORTABLE)
+    )
+    inc_flags = ['-I' + PROTO, '-I' + APP, '-I' + BSP, '-I' + F4_APP, '-I' + F4_BSP]
+    for std in ('c99', 'c11'):
+        for hdr in headers:
+            src = f'#include "{Path(hdr).name}"\nint header_self_contained_ok;\n'
+            subprocess.run(
+                [gcc, f'-std={std}', '-pedantic', '-Wall', '-Wextra', '-Werror',
+                 *inc_flags, '-fsyntax-only', '-x', 'c', '-'],
+                input=src, text=True, cwd=ROOT, check=True,
+            )
+    print(f'[PASS] C99/C11 self-contained headers ({len(headers)} headers)', flush=True)
 
 
 def cppcheck(files):
     exe = shutil.which('cppcheck')
     if not exe:
         raise RuntimeError('cppcheck is required')
-    sources = sorted(n for n in files if n.startswith((APP, BSP, PROTO, 'tests/')) and n.endswith('.c'))
-    required = {APP + 'hub_master.c', BSP + 'bsp_can_g0_core.c', PROTO + 'motion_can_proto.c'}
+    sources = sorted(
+        n for n in files
+        if n.startswith((APP, BSP, F4_APP, F4_BSP, PROTO, 'tests/')) and n.endswith('.c')
+    )
+    required = {
+        APP + 'hub_master.c',
+        BSP + 'bsp_can_g0_core.c',
+        F4_APP + 'stepper_motion.c',
+        F4_APP + 'slave_stepper.c',
+        F4_BSP + 'bsp_safety_f4_core.c',
+        F4_BSP + 'bsp_can_f4_core.c',
+        PROTO + 'motion_can_proto.c',
+    }
     if not required.issubset(sources):
         raise RuntimeError('missing portable sources in analysis set')
     subprocess.run([exe, '--version'], check=True)
     subprocess.run([exe, '--std=c11', '--error-exitcode=1', '--enable=warning,performance,portability',
-                    '-I' + APP, '-I' + BSP, '-I' + PROTO, *sources], cwd=ROOT, check=True)
+                    '-I' + APP, '-I' + BSP, '-I' + PROTO,
+                    '-I' + F4_APP, '-I' + F4_BSP, *sources], cwd=ROOT, check=True)
     print(f'[PASS] cppcheck ({len(sources)} translation units)')
 
 
@@ -146,6 +202,7 @@ def main():
         print('\n'.join(errors), file=sys.stderr)
         return 1
     print('[PASS] layers, hygiene, CubeMX protected regions and vendor files', flush=True)
+    check_headers(files)
     cppcheck(files)
     return 0
 
