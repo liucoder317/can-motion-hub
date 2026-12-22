@@ -88,7 +88,7 @@ static void sync_tx_slots(CanCore_t *c, const CanPort_t *port, CanTxSnapshot_t s
         if (slot->kind != CAN_SLOT_ESTOP)
         {
             ordinary = true;
-            if (c->cancel_ordinary && !slot->abort_requested && (s.brp & bit)) { cancel |= bit; }
+            if ((c->cancel_ordinary || slot->retired) && !slot->abort_requested && (s.brp & bit)) { cancel |= bit; }
         }
     }
     if (!ordinary) { c->cancel_ordinary = false; }
@@ -136,7 +136,8 @@ static bool allowed_management(const CanCore_t *c, const CanRequest_t *tx)
     if ((tx->id != MOTION_CAN_ID_CTRL_FOC && tx->id != MOTION_CAN_ID_CTRL_STEPPER) ||
         tx->dlc != MOTION_CAN_DLC_CTRL) { return false; }
     if (c->safety_latch) { return tx->data[0] == MOTION_CAN_CTRL_FAULT_RESET && !c->occupied; }
-    return tx->data[0] == MOTION_CAN_CTRL_SET_MODE || tx->data[0] == MOTION_CAN_CTRL_ENABLE ||
+    return (tx->id == MOTION_CAN_ID_CTRL_STEPPER && tx->data[0] == MOTION_CAN_CTRL_HOMING) ||
+           tx->data[0] == MOTION_CAN_CTRL_SET_MODE || tx->data[0] == MOTION_CAN_CTRL_ENABLE ||
            tx->data[0] == MOTION_CAN_CTRL_DISABLE || tx->data[0] == MOTION_CAN_CTRL_QUICK_STOP;
 }
 
@@ -145,12 +146,28 @@ bool CanCore_TrySend(CanCore_t *c, const CanPort_t *port, const CanRequest_t *tx
     if (c->submitting || !tx || !tx->data) { return false; }
     c->submitting = true;
     const CanTxSnapshot_t s = port->sample_tx(port->ctx);
+    /* 单轴管理帧可抢在旧运动帧之前发出。失能时撤销本轴旧槽，
+       扫描尚未完成则持续跟踪，硬件结案前拒绝重新使能或回零。 */
+    bool blocked = false;
+    if ((tx->id == MOTION_CAN_ID_CTRL_FOC || tx->id == MOTION_CAN_ID_CTRL_STEPPER) &&
+        tx->dlc == MOTION_CAN_DLC_CTRL && tx->gen == c->fault_gen) {
+        uint16_t pdo = tx->id == MOTION_CAN_ID_CTRL_FOC ? MOTION_CAN_ID_RPDO2_POS_FOC : MOTION_CAN_ID_RPDO1_STEPPER;
+        for (unsigned i = 0; i < CAN_CORE_SLOTS; ++i) {
+            CanSlot_t *slot = &c->tx_slots[i];
+            if (slot->kind != CAN_SLOT_NORMAL || slot->can_id != pdo) { continue; }
+            if (tx->data[0] == MOTION_CAN_CTRL_DISABLE) { slot->retired = true; }
+            else if (tx->data[0] == MOTION_CAN_CTRL_ENABLE || tx->data[0] == MOTION_CAN_CTRL_HOMING) {
+                blocked = true;
+            }
+        }
+    }
     sync_tx_slots(c, port, s);
     const bool normal = tx->id == MOTION_CAN_ID_RPDO2_POS_FOC || tx->id == MOTION_CAN_ID_RPDO1_STEPPER ||
                         tx->id == MOTION_CAN_ID_HEARTBEAT;
     const uint8_t dlc = (tx->id == MOTION_CAN_ID_HEARTBEAT) ? MOTION_CAN_DLC_HEARTBEAT : MOTION_CAN_DLC_PDO;
-    const bool allowed = normal ? (!c->safety_latch && tx->dlc == dlc) : allowed_management(c, tx);
-    const bool sent = allowed && !c->cancel_ordinary && !c->estop_tx_pending && CanCore_Free(c) >= 2U &&
+    const bool heartbeat = tx->id == MOTION_CAN_ID_HEARTBEAT;
+    const bool allowed = normal ? ((!c->safety_latch || heartbeat) && tx->dlc == dlc) : allowed_management(c, tx);
+    const bool sent = allowed && !blocked && !c->cancel_ordinary && !c->estop_tx_pending && CanCore_Free(c) >= 2U &&
                       enqueue(c, port, s, tx, normal ? CAN_SLOT_NORMAL : CAN_SLOT_MGMT);
     if (normal && !sent) { ++c->tx_normal_throttled_cnt; }
     c->submitting = false;

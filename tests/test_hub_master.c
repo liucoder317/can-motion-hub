@@ -87,11 +87,13 @@ static void completed(const HubTx_t *tx, uint32_t ms)
 static void enabling(uint32_t t, bool dual)
 {
     init(dual);
+    if (dual) { hub.phase_tick = 19U; }
     feedback(t, 14U, MOTION_CAN_STATE_IDLE, 10, MOTION_CAN_FAULT_NONE);
     step(t, HUB_CMD_ENABLE);
     const HubTx_t *mode = expect(0x301U, 6U);
     assert(mode->data[1] == 5U);
     completed(mode, t + 5U);
+    if (dual) { hub.phase_tick = 1U; }
     step(t + 5U, HUB_CMD_NONE);
     expect(0x700U, MOTION_CAN_STATE_IDLE);
     feedback(t + 54U, 15U, MOTION_CAN_STATE_IDLE, 123, MOTION_CAN_FAULT_NONE);
@@ -126,9 +128,9 @@ static void cold_start_and_fences(void)
     HubTx_t mode = *expect(0x301U, 6U);
     completed(&mode, 205U);
     ++in.done.token;
-    step(255U, HUB_CMD_NONE);
+    step(225U, HUB_CMD_NONE);
     assert(!find(0x301U));
-    completed(&mode, 256U);
+    completed(&mode, 236U);
     step(307U, HUB_CMD_NONE);
     assert(!find(0x301U)); /* 缺少模式提交后的有效反馈 */
     feedback(308U, 2U, MOTION_CAN_STATE_IDLE, 30000, MOTION_CAN_FAULT_NONE);
@@ -297,6 +299,8 @@ static void reset_transaction(void)
     feedback(95U, 1U, MOTION_CAN_STATE_IDLE, 0, MOTION_CAN_FAULT_NONE);
     step(95U, HUB_CMD_ENABLE);
     assert(out.release_latch && !find(0x301U) && !find(0x401U));
+    assert(hub.phase == HUB_UNLOCK_QUIET && hub.state == MOTION_CAN_STATE_FAULT_LATCHED);
+    HubMaster_ReleaseConfirmed(&hub, hub.fault_gen);
     assert(hub.state == MOTION_CAN_STATE_IDLE && !hub.estop_level_cleared);
     cleared();
     ++in.fault_gen;
@@ -365,7 +369,7 @@ static void phased_schedule(void)
         if (find(0x700U)) { expect(0x700U, 3U); ++hb; }
         if (find(0x202U)) { assert((i & 1U) == 0U); ++hold; }
     }
-    assert(hb == 15U && hold == 150U);
+    assert(hb == 15U && hold == 0U);
     step(1575U, HUB_CMD_NONE);
     expect(0x401U, 45U);
 }
@@ -397,6 +401,7 @@ static void uart_epoch_fences(void)
     feedback(95U, 1U, MOTION_CAN_STATE_IDLE, 0, MOTION_CAN_FAULT_NONE);
     step(95U, HUB_CMD_NONE);
     assert(out.release_latch);
+    HubMaster_ReleaseConfirmed(&hub, hub.fault_gen);
     in.safety_latch = false;
     BSP_UartG0_SetEpoch(hub.cmd_epoch);
     uart_expect("enable 1");
@@ -454,8 +459,102 @@ static void cli_init(void)
     BSP_UartG0_SetEpoch(hub.cmd_epoch);
     port_status = (CanStatus_t){.quiet = true};
     control_frames = enable_frames = disable_frames = 0U;
+    motion_frames[0] = motion_frames[1] = axis_off_frames[0] = axis_off_frames[1] = 0U;
     telemetry = (Telemetry_t){0};
     first = (HubFault_t){0};
+}
+
+static void dual_cli(void)
+{
+    cli_init();
+    const char *valid[] = {"home 2", "enable 2", "move 2 24000 5000", "disable 1", "disable 2", "reset 1", "reset 2"};
+    const HubCommandKind_t kinds[] = {HUB_CMD_HOME, HUB_CMD_ENABLE, HUB_CMD_MOVE, HUB_CMD_DISABLE,
+                                      HUB_CMD_DISABLE, HUB_CMD_RESET, HUB_CMD_RESET};
+    for (unsigned i = 0; i < sizeof(valid)/sizeof(valid[0]); ++i) {
+        cli_line(valid[i], 7U);
+        HubCommand_t cmd;
+        osStatus_t result = osMessageQueueGet(commands, &cmd, NULL, 0U);
+        assert(result == osOK && cmd.kind == kinds[i] && cmd.epoch == 7U);
+        assert(cmd.node == ((i == 3U || i == 5U) ? 1U : 2U));
+        if (i == 2U) { assert(cmd.pos_001mm == 24000U && cmd.freq_hz == 5000U); }
+    }
+    const char *invalid[] = {"home 1", "move 2 24001 500", "move 2 1 499", "move 2 0 5001", "move 2 -1 600", "disable 3"};
+    for (unsigned i = 0; i < sizeof(invalid)/sizeof(invalid[0]); ++i) { cli_line(invalid[i], 7U); }
+    assert(!cli_depth && !disable_pending);
+    MotionCan_StepperFeedbackFrame_t fb = {.state = MOTION_CAN_STATE_IDLE, .actual_pos_001mm = 123U};
+    uint8_t data[8], dlc;
+    assert(MotionCan_EncodeStepperFeedback(&fb, data, &dlc) == MOTION_CAN_OK);
+    hub.dual = true;
+    (void)receive(0x182U, dlc, data, 1U, 0U, false);
+    control_tick(5U);
+    assert(telemetry.stepper_online && telemetry.stepper_pos == 123U);
+}
+
+static void cli_queued_axis_stop(void)
+{
+    for (unsigned mode = 0U; mode < 5U; ++mode) {
+        cli_init();
+        hub.dual = true;
+        hub.cmd_epoch = 7U;
+        hub.phase_tick = 2U;
+        hub.phase = HUB_RUN;
+        hub.state = MOTION_CAN_STATE_OP_ENABLED;
+        hub.axis[0].active = hub.axis[1].active = hub.axis[1].homing = true;
+        unsigned count = mode == 4U ? MASTER_COMMAND_DEPTH - 1U : 1U;
+        for (unsigned i = 0; i < count; ++i) { cli_line("pos 1 100", 7U); }
+        cli_line("disable 1", mode == 1U ? 6U : 7U);
+        assert(cli_depth == count + 1U);
+        if (mode == 2U) { BSP_CanG0_Trip(MOTION_CAN_NODE_FOC_G431); }
+        if (mode == 3U) { cli_line("disable", 7U); }
+        MotionCan_StepperFeedbackFrame_t fb = {.state = MOTION_CAN_STATE_IDLE};
+        uint8_t data[8], dlc;
+        assert(MotionCan_EncodeStepperFeedback(&fb, data, &dlc) == MOTION_CAN_OK);
+        (void)receive(0x182U, dlc, data, 0U, 0U, false);
+        control_tick(0U);
+        uint32_t before = motion_frames[0];
+        control_tick(5U);
+        if (mode == 0U || mode == 4U) {
+            assert(axis_off_frames[0] == 1U && hub.phase == HUB_AXIS_OFF_TX);
+            assert(before == motion_frames[0] && !motion_frames[1] && !disable_frames);
+        } else {
+            assert(!axis_off_frames[0]);
+            if (mode == 2U) { assert(port_status.latched && !motion_frames[0]); }
+            if (mode == 3U) { assert(disable_frames == 1U && !motion_frames[0]); }
+        }
+        assert(!cli_depth);
+    }
+}
+
+static void cli_both_stops(void)
+{
+    for (unsigned node = 1U; node <= 2U; ++node) {
+        for (unsigned mode = 0U; mode < 3U; ++mode) {
+            cli_init();
+            hub.dual = true;
+            hub.phase = HUB_RUN;
+            hub.phase_tick = 3U;
+            hub.state = MOTION_CAN_STATE_OP_ENABLED;
+            hub.axis[0].active = hub.axis[1].active = true;
+            cli_line(node == 1U ? "disable 1" : "disable 2", 0U);
+            cli_line(node == 1U ? "disable 2" : "disable 1", 0U);
+            control_tick(0U);
+            assert(axis_off_frames[node-1U] == 1U && !axis_off_frames[2U-node]);
+            if (mode == 1U) { BSP_CanG0_Trip(MOTION_CAN_NODE_FOC_G431); }
+            if (mode == 2U) { cli_line("disable", hub.cmd_epoch); }
+            if (node == 1U) { enqueue_feedback(4U, 0U, MOTION_CAN_STATE_IDLE, MOTION_CAN_FAULT_NONE); }
+            else {
+                MotionCan_StepperFeedbackFrame_t fb = {.state = MOTION_CAN_STATE_IDLE};
+                uint8_t data[8], dlc;
+                assert(MotionCan_EncodeStepperFeedback(&fb, data, &dlc) == MOTION_CAN_OK);
+                (void)receive(0x182U, dlc, data, 4U, 0U, false);
+            }
+            control_tick(5U);
+            control_tick(10U);
+            assert(!queued_stops && !cli_depth);
+            assert(axis_off_frames[2U-node] == (mode == 0U ? 1U : 0U));
+            assert(disable_frames == (mode == 2U ? 1U : 0U));
+        }
+    }
 }
 
 static void cli_control_fences(void)
@@ -516,6 +615,21 @@ static void cli_control_fences(void)
 
 static void cli_disable_confirmation(void)
 {
+    cli_init();
+    hub.dual = true;
+    hub.axis[0].active = hub.axis[1].active = true;
+    request_disable(&out, 0U);
+    completed(expect(0U, MOTION_CAN_ESTOP_SAFE_DISABLE), 1U);
+    feedback(4U, 0U, MOTION_CAN_STATE_IDLE, 0, MOTION_CAN_FAULT_NONE);
+    step(5U, HUB_CMD_NONE);
+    step(51U, HUB_CMD_NONE);
+    assert(hub.state == MOTION_CAN_STATE_FAULT_LATCHED);
+    cli_init();
+    request_disable(&out, 0U);
+    request_disable(&out, 150U);
+    assert(hub.disable_since_ms == 0U);
+    step(200U, HUB_CMD_NONE);
+    assert(hub.state == MOTION_CAN_STATE_FAULT_LATCHED);
     cli_init();
     enqueue_feedback(0U, 0U, MOTION_CAN_STATE_IDLE, MOTION_CAN_FAULT_NONE);
     uart_receive("enable 1\n");
@@ -650,10 +764,10 @@ static void seed_deadline(void)
         if (i) { completed(expect(0x301U, 6U), start + 160U); }
         feedback(start + 165U, 1U, MOTION_CAN_STATE_IDLE, 1, MOTION_CAN_FAULT_NONE);
         step(start + 165U, HUB_CMD_NONE);
-        assert(hub.phase == (i ? HUB_SEED : HUB_MODE_TX));
+        assert(hub.phase == HUB_IDLE && out.result == HUB_TIMEOUT && out.cancel_ordinary);
         feedback(start + 200U, 2U, MOTION_CAN_STATE_IDLE, 2, MOTION_CAN_FAULT_NONE);
         step(start + 200U, HUB_CMD_NONE);
-        assert(hub.phase == HUB_IDLE && out.result == HUB_TIMEOUT && out.cancel_ordinary && !find(0x301U));
+        assert(hub.phase == HUB_IDLE && !find(0x301U));
     }
 }
 
@@ -697,7 +811,9 @@ static void cold_fault_sync(void)
     completed(expect(0x301U, 4U), 46U);
     feedback(50U, 4U, MOTION_CAN_STATE_IDLE, 0, MOTION_CAN_FAULT_NONE);
     step(50U, HUB_CMD_NONE);
-    assert(out.release_latch && hub.state == MOTION_CAN_STATE_IDLE && !find(0x301U));
+    assert(out.release_latch && hub.state == MOTION_CAN_STATE_FAULT_LATCHED && !find(0x301U));
+    HubMaster_ReleaseConfirmed(&hub, hub.fault_gen);
+    assert(hub.state == MOTION_CAN_STATE_IDLE);
     init(false);
     feedback(0U, 1U, MOTION_CAN_STATE_IDLE, 0, MOTION_CAN_FAULT_NONE);
     step(0U, HUB_CMD_ENABLE);
@@ -708,6 +824,9 @@ static void cold_fault_sync(void)
 
 int main(void)
 {
+    RUN(dual_cli);
+    RUN(cli_queued_axis_stop);
+    RUN(cli_both_stops);
     RUN(cli_control_fences);
     RUN(cli_disable_confirmation);
     RUN(cli_disable_priority);

@@ -26,6 +26,8 @@
 
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
+#include "slave_app.h"
+#include "bsp_stepper_hw.h"
 
 /* USER CODE END Includes */
 
@@ -69,6 +71,7 @@ int main(void)
 {
 
   /* USER CODE BEGIN 1 */
+  StepperHw_EarlyOff();
 
   /* USER CODE END 1 */
 
@@ -96,6 +99,7 @@ int main(void)
   MX_TIM5_Init();
   MX_USART1_UART_Init();
   /* USER CODE BEGIN 2 */
+  if (!SlaveApp_Init()) { Error_Handler(); }
 
   /* USER CODE END 2 */
 
@@ -106,6 +110,7 @@ int main(void)
     /* USER CODE END WHILE */
 
     /* USER CODE BEGIN 3 */
+    SlaveApp_Run();
   }
   /* USER CODE END 3 */
 }
@@ -167,6 +172,7 @@ void SystemClock_Config(void)
 void Error_Handler(void)
 {
   /* USER CODE BEGIN Error_Handler_Debug */
+  StepperHw_EarlyOff();
   /* User can add his own implementation to report the HAL error return state */
   __disable_irq();
   while (1)

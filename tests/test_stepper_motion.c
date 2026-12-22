@@ -223,8 +223,66 @@ static void test_comp_sat_encoder_and_seek2_settlement(void)
     assert(res.accepted == false && res.branch == 0U);
 }
 
+static void exhaustive_envelopes(void)
+{
+    const int32_t lag[] = {3, 5, 20};
+    for (uint8_t dir = 0; dir < 2; ++dir) {
+        for (uint16_t cap = 501; cap <= 540; ++cap) {
+            for (int d = 0; d <= 100; ++d) {
+                StepperSpeedQuery_t q = make_query(true, true, dir, dir, 500U, cap, d+20, d+20, d, false);
+                StepperSpeedDecision_t result;
+                StepperMotion_ComputeSpeedDecision(&q, &result);
+                if (result.next_freq_hz > 500U) {
+                    assert(result.next_freq_hz <= cap && StepperMotion_HighSpeedAdmit(d, result.next_freq_hz));
+                } else { assert(result.next_freq_hz == 500U && result.max_lease_steps <= 5U); }
+            }
+        }
+        for (int v = 501; v <= 5000; ++v) {
+            int32_t cutoff = 22;
+            for (int lower = v - 200; lower > 500; lower -= 200) { cutoff += (lower + 99)/100 + 1; }
+            assert(StepperMotion_ComputeDqstop((uint16_t)v) == cutoff);
+            for (int margin = -1; margin <= 1; ++margin) {
+                for (unsigned boundary = 0; boundary < 2U; ++boundary) {
+                    int32_t remaining = (boundary ? 40 + v/100 : cutoff) + margin;
+                    for (unsigned l = 0; l < 3U; ++l) {
+                        StepperSpeedQuery_t q = {.homed = true, .closed_loop = true, .cur_dir = dir, .desired_dir = dir,
+                            .cur_freq_hz = (uint16_t)v, .v_max_hz = 5000U, .d_target = remaining + lag[l],
+                            .d_bound_actual = remaining + lag[l], .d_bound_cmd = remaining};
+                        StepperSpeedDecision_t d;
+                        StepperMotion_ComputeSpeedDecision(&q, &d);
+                        assert(d.hard_limit_fault == (remaining <= cutoff));
+                        if (d.hard_limit_fault) { continue; }
+                        int next = d.next_freq_hz;
+                        assert(next >= 500 && next >= v - 200 && next <= v + 40);
+                        assert(d.max_lease_steps <= (next + 99)/100);
+                        if (next >= v) { assert(StepperMotion_HighSpeedAdmit(remaining, (uint16_t)next)); }
+                        for (int old = 0; old <= 1; ++old) {
+                            int n = old + d.max_lease_steps;
+                            for (int catchup = 0; catchup <= n; ++catchup) {
+                                int sign = dir ? -1 : 1;
+                                int end = dir ? 0 : STEPPER_STROKE_MAX_STEPS;
+                                int cmd = end - sign * remaining;
+                                int actual = cmd - sign * lag[l];
+                                for (int pulse = 0; pulse <= n; ++pulse) {
+                                    if (pulse == catchup) { actual = cmd; }
+                                    assert(sign * (end - actual) >= remaining - pulse);
+                                    if (next > 500) { assert(remaining - pulse > StepperMotion_ComputeDqstop((uint16_t)next)); }
+                                    actual += sign;
+                                    cmd += sign;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    puts("[PASS] both directions, all integer speeds, boundary pulses and lag recovery");
+}
+
 int main(void)
 {
+    exhaustive_envelopes();
     RUN(test_shi_and_dqstop_exact_points);
     RUN(test_controlled_decel_no_hard_clamp_jump);
     RUN(test_hard_limit_dqstop_and_cross_speed_admission);

@@ -38,6 +38,7 @@ static void *osMessageQueueNew(unsigned capacity, unsigned size, const void *att
     cli_depth = 0U;
     return cli_queue;
 }
+#define osMessageQueueGetCount(queue) (cli_depth)
 #define osMessageQueueReset(queue) (cli_depth = 0U)
 static osStatus_t osMessageQueuePut(void *queue, const void *item, unsigned priority, unsigned timeout)
 {
@@ -62,6 +63,7 @@ static osStatus_t osMessageQueueGet(void *queue, void *item, void *priority, uns
 
 static CanStatus_t port_status;
 static uint32_t port_time, control_frames, enable_frames, disable_frames;
+static uint32_t axis_off_frames[2], motion_frames[2];
 static void (*before_release)(const char *);
 bool BSP_CanG0_Start(CanReceive_t rx, CanNotify_t notify) { (void)rx; (void)notify; return true; }
 uint32_t BSP_CanG0_NowMs(void) { return port_time; }
@@ -85,6 +87,12 @@ bool BSP_CanG0_Release(uint32_t gen)
 }
 bool BSP_CanG0_TrySend(const CanRequest_t *request)
 {
+    if (request->id == MOTION_CAN_ID_RPDO2_POS_FOC) { ++motion_frames[0]; }
+    if (request->id == MOTION_CAN_ID_RPDO1_STEPPER) { ++motion_frames[1]; }
+    if ((request->id == MOTION_CAN_ID_CTRL_FOC || request->id == MOTION_CAN_ID_CTRL_STEPPER) &&
+        request->data[0] == MOTION_CAN_CTRL_DISABLE) {
+        ++axis_off_frames[request->id == MOTION_CAN_ID_CTRL_FOC ? 0 : 1];
+    }
     if (request->id == MOTION_CAN_ID_CTRL_FOC)
     {
         ++control_frames;

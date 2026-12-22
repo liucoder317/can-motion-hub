@@ -332,7 +332,7 @@
               <MiscControls />
               <Define>USE_HAL_DRIVER,STM32F405xx</Define>
               <Undefine />
-              <IncludePath>../Core/Inc;../Drivers/STM32F4xx_HAL_Driver/Inc;../Drivers/STM32F4xx_HAL_Driver/Inc/Legacy;../Drivers/CMSIS/Device/ST/STM32F4xx/Include;../Drivers/CMSIS/Include</IncludePath>
+              <IncludePath>../App;../Bsp;../../common/can_proto;../Core/Inc;../Drivers/STM32F4xx_HAL_Driver/Inc;../Drivers/STM32F4xx_HAL_Driver/Inc/Legacy;../Drivers/CMSIS/Device/ST/STM32F4xx/Include;../Drivers/CMSIS/Include</IncludePath>
             </VariousControls>
           </Cads>
           <Aads>
@@ -381,6 +381,20 @@
               <FileType>2</FileType>
               <FilePath>startup_stm32f405xx.s</FilePath>
             </File>
+          </Files>
+        </Group>
+        <Group>
+          <GroupName>Application/Motion</GroupName>
+          <Files>
+            <File><FileName>motion_can_proto.c</FileName><FileType>1</FileType><FilePath>../../common/can_proto/motion_can_proto.c</FilePath></File>
+            <File><FileName>slave_app.c</FileName><FileType>1</FileType><FilePath>../App/slave_app.c</FilePath></File>
+            <File><FileName>slave_stepper.c</FileName><FileType>1</FileType><FilePath>../App/slave_stepper.c</FilePath></File>
+            <File><FileName>stepper_motion.c</FileName><FileType>1</FileType><FilePath>../App/stepper_motion.c</FilePath></File>
+            <File><FileName>bsp_can_f4.c</FileName><FileType>1</FileType><FilePath>../Bsp/bsp_can_f4.c</FilePath></File>
+            <File><FileName>bsp_can_f4_core.c</FileName><FileType>1</FileType><FilePath>../Bsp/bsp_can_f4_core.c</FilePath></File>
+            <File><FileName>bsp_safety_f4_core.c</FileName><FileType>1</FileType><FilePath>../Bsp/bsp_safety_f4_core.c</FilePath></File>
+            <File><FileName>bsp_stepper_hw.c</FileName><FileType>1</FileType><FilePath>../Bsp/bsp_stepper_hw.c</FilePath></File>
+            <File><FileName>bsp_uart_f4.c</FileName><FileType>1</FileType><FilePath>../Bsp/bsp_uart_f4.c</FilePath></File>
           </Files>
         </Group>
         <Group>

@@ -76,8 +76,10 @@ def sha256_bytes(raw):
 
 
 def check_f4_cube(files, baseline_files, staged, errors):
-    wt_core = {p for p in files if p.startswith(F4_CORE)}
-    wt_drv = {p for p in files if p.startswith(F4_DRV)}
+    wt = {p.relative_to(ROOT).as_posix() for area in (F4_CORE, F4_DRV)
+          for p in (ROOT / area).rglob('*') if p.is_file()}
+    wt_core = {p for p in wt if p.startswith(F4_CORE)}
+    wt_drv = {p for p in wt if p.startswith(F4_DRV)}
     head_core = {p for p in baseline_files if p.startswith(F4_CORE)}
     head_drv = {p for p in baseline_files if p.startswith(F4_DRV)}
     idx_files = paths('ls-files', '-z', '--cached')
@@ -85,7 +87,7 @@ def check_f4_cube(files, baseline_files, staged, errors):
     st_drv = {p for p in idx_files if p.startswith(F4_DRV)}
     has_staged_f4 = any(p.startswith((F4_CORE, F4_DRV)) for p in staged)
 
-    if not (wt_core or wt_drv or head_core or head_drv or has_staged_f4 or F4_BASELINE.exists()):
+    if not (wt_core or wt_drv or head_core or head_drv or st_core or st_drv or has_staged_f4 or F4_BASELINE.exists()):
         return
 
     if F4_BASELINE.exists():
@@ -102,6 +104,8 @@ def check_f4_cube(files, baseline_files, staged, errors):
         errors.append('[CubeMX-F4] missing f405_cubemx_baseline.json for uncommitted slave-f405 CubeMX files')
         return
 
+    if not exp_core or not exp_drv:
+        errors.append('[CubeMX-F4] empty baseline')
     if wt_core != set(exp_core):
         errors.append('[CubeMX-F4] worktree Core file set differs from baseline')
     for name in sorted(wt_core & set(exp_core)):
@@ -121,7 +125,7 @@ def check_f4_cube(files, baseline_files, staged, errors):
         except OSError as exc:
             errors.append(f'[CubeMX-F4] {name} {exc}')
 
-    if has_staged_f4:
+    if st_core or st_drv or head_core or head_drv or has_staged_f4 or F4_BASELINE.exists():
         if st_core != set(exp_core):
             errors.append('[CubeMX-F4] staged Core file set differs from baseline')
         for name in sorted(st_core & set(exp_core)):
@@ -216,7 +220,7 @@ def check_headers(files):
         raise RuntimeError('gcc is required for self-contained header checks')
     headers = sorted(
         n for n in files
-        if n.endswith('.h') and (n.startswith(PROTO) or n.rsplit('.', 1)[0] in PORTABLE)
+        if n.endswith('.h') and n.startswith((PROTO, APP, BSP, F4_APP, F4_BSP))
     )
     inc_flags = ['-I' + PROTO, '-I' + APP, '-I' + BSP, '-I' + F4_APP, '-I' + F4_BSP]
     for std in ('c99', 'c11'):
@@ -242,7 +246,8 @@ def cppcheck(files):
         APP + 'hub_master.c',
         BSP + 'bsp_can_g0_core.c',
         F4_APP + 'stepper_motion.c',
-        F4_APP + 'slave_stepper.c',
+        F4_APP + 'slave_stepper.c', F4_APP + 'slave_app.c',
+        F4_BSP + 'bsp_stepper_hw.c', F4_BSP + 'bsp_can_f4.c', F4_BSP + 'bsp_uart_f4.c',
         F4_BSP + 'bsp_safety_f4_core.c',
         F4_BSP + 'bsp_can_f4_core.c',
         PROTO + 'motion_can_proto.c',
@@ -256,7 +261,170 @@ def cppcheck(files):
     print(f'[PASS] cppcheck ({len(sources)} translation units)')
 
 
+def require(ok, label):
+    if not ok:
+        raise ValueError(label)
+
+
+def one(pattern, text):
+    found = list(re.finditer(pattern, text, re.M))
+    require(len(found) == 1, 'missing or ambiguous ' + pattern)
+    return found[0]
+
+
+def read_link(board):
+    directory = ROOT / board / 'MDK-ARM'
+    stem = directory / board / board
+    startup = 'startup_stm32f405xx' if board == 'slave-f405' else 'startup_stm32g0b1xx'
+    docs = {'map': stem.with_suffix('.map'), 'htm': stem.with_suffix('.htm'),
+            'asm': directory / (startup + '.s')}
+    if board == 'slave-f405':
+        for area in ('Core', 'Bsp', 'App', 'Drivers/STM32F4xx_HAL_Driver/Src'):
+            for path in (ROOT / board / area).rglob('*'):
+                if path.suffix in ('.c', '.h'):
+                    docs[path.name] = path
+    return {k: v.read_text(encoding='utf-8', errors='replace') for k, v in docs.items()}
+
+
+def partitions(board, docs, flash, ram):
+    f4 = board == 'slave-f405'
+    rom_limit, ram_limit = (1024*1024, 128*1024) if f4 else (128*1024, 144*1024)
+    link = docs['map']
+    regions = [line.strip() for line in link.splitlines() if re.match(r'\s*(Load|Execution) Region ', line)]
+    sizes = {}
+    for line in regions:
+        match = one(r'^(?:Load|Execution) Region (\w+) \((?:Exec base|Base): (0x\w+), (?:Load base: 0x\w+, )?Size: (0x\w+), Max: (0x\w+),', line)
+        name = match[1]
+        base, size, cap = (int(match[i], 16) for i in range(2, 5))
+        require(name not in sizes and size <= cap, 'duplicate or overflowing ' + name)
+        if name in ('LR_IROM1', 'ER_IROM1'):
+            require(base == 0x08000000 and cap <= rom_limit and size > 0, 'flash partition')
+        elif name == 'RW_IRAM1':
+            require(base == 0x20000000 and cap <= ram_limit and size > 0, 'ordinary SRAM')
+        else:
+            require(f4 and name == 'RW_IRAM2' and size == 0, 'unexpected memory region ' + name)
+        sizes[name] = size
+    require({'LR_IROM1', 'ER_IROM1', 'RW_IRAM1'} <= sizes.keys(), 'incomplete memory map')
+    require(0 < flash <= rom_limit and 0 < ram <= ram_limit, 'program size')
+    require(sizes['LR_IROM1'] >= sizes['ER_IROM1'] and sizes['LR_IROM1'] >= flash and
+            sizes['RW_IRAM1'] >= ram, 'map smaller than linked image')
+    startup = 'startup_stm32f405xx' if f4 else 'startup_stm32g0b1xx'
+    reserved = int(one(r'^Stack_Size\s+EQU\s+(0x\w+)', docs['asm'])[1], 16)
+    stack = one(r'^\s*STACK\s+(0x\w+)\s+Section\s+(\d+)\s+' + startup + r'\.o\(STACK\)', link)
+    top = one(r'^\s*__initial_sp\s+(0x\w+)\s+Data\s+0\s+' + startup + r'\.o\(STACK\)', link)
+    bottom, actual = int(stack[1], 16), int(stack[2])
+    require(actual == reserved and (f4 or actual == 2048) and actual > 0 and bottom % 8 == 0 and
+            0x20000000 <= bottom and bottom + actual == int(top[1], 16) <= 0x20000000 + sizes['RW_IRAM1'],
+            'linked stack mismatch')
+    return sizes, actual
+
+
+IRQ = {'CAN1_RX0': 0, 'CAN1_SCE': 1, 'EXTI15_10': 1, 'TIM5': 2}
+
+
+def audit_irq(docs):
+    code = {name: re.sub(r'/\*.*?\*/|//[^\n]*', '', text, flags=re.S)
+            for name, text in docs.items() if name.endswith(('.c', '.h'))}
+    user = '\n'.join(v for k, v in code.items() if not k.startswith('stm32f4xx_hal_') or k.endswith('_msp.c'))
+    one(r'^\s*#define\s+TICK_INT_PRIORITY\s+3U\s*$', code['stm32f4xx_hal_conf.h'])
+    require(len(re.findall(r'#\s*(?:define|undef)\s+TICK_INT_PRIORITY\b', '\n'.join(code.values()))) == 1, 'tick override')
+    compact = re.sub(r'\s+', '', user)
+    for api, expected in [('EnableIRQ', [n + '_IRQn' for n in IRQ]),
+                          ('SetPriority', [n + '_IRQn,' + str(p) + ',0' for n, p in IRQ.items()] + ['SysTick_IRQn,TickPriority,0U']),
+                          ('SetPriorityGrouping', ['NVIC_PRIORITYGROUP_4'])]:
+        calls = re.findall(r'(?:HAL_)?NVIC_' + api + r'\(([^;]*?)\)', compact)
+        require(sorted(calls) == sorted(expected), api + ' mismatch ' + str(calls))
+    require(not re.search(r'(?:SCB->(?:AIRCR|SHP)|NVIC->(?:IP|ISER)|SysTick->|HAL_SetTickFreq\()',
+                          re.sub(r'\s+', '', '\n'.join(v for k, v in code.items() if not k.startswith('stm32f4xx_hal')))),
+            'direct priority or timer override')
+    def sequence(name, parts):
+        src = re.sub(r'\s+', '', code[name])
+        pos = -1
+        for token in parts:
+            pos = src.find(token, pos + 1)
+            require(pos >= 0, 'missing or reordered ' + token)
+    for irq in IRQ:
+        sequence({'CAN1_RX0': 'can.c', 'CAN1_SCE': 'can.c', 'EXTI15_10': 'gpio.c', 'TIM5': 'tim.c'}[irq],
+                 ['HAL_NVIC_SetPriority(' + irq + '_IRQn,', 'HAL_NVIC_EnableIRQ(' + irq + '_IRQn);'])
+    sequence('main.c', ['HAL_Init();', 'SystemClock_Config();', 'MX_GPIO_Init();', 'MX_CAN1_Init();',
+                        'MX_IWDG_Init();', 'MX_TIM1_Init();', 'MX_TIM5_Init();', 'SlaveApp_Init()', 'SlaveApp_Run();'])
+    sequence('stm32f4xx_hal.c', ['HAL_NVIC_SetPriorityGrouping(NVIC_PRIORITYGROUP_4);',
+             'HAL_InitTick(TICK_INT_PRIORITY);', 'HAL_InitTick(uint32_tTickPriority)', 'HAL_SYSTICK_Config(',
+             'HAL_NVIC_SetPriority(SysTick_IRQn,TickPriority,0U);', 'uwTickPrio=TickPriority;'])
+    sequence('stm32f4xx_hal_rcc.c', ['HAL_RCC_ClockConfig(', 'SystemCoreClock=', 'HAL_InitTick(uwTickPrio);'])
+    require(not re.search(r'(?<!HAL_)\b(?:__)?NVIC_(?:SetPriority(?:Grouping)?|EnableIRQ)\s*\(|\bSysTick_Config\s*\(', user),
+            'priority or vector bypass')
+    require(compact.count('HAL_InitTick(') == 3 and compact.count('HAL_SYSTICK_Config(') == 1 and
+            compact.count('HAL_RCC_ClockConfig(') == 1 and compact.count('uwTickPrio=') == 2, 'unexpected timebase write')
+    link = docs['map']
+    handlers = [n + '_IRQHandler' for n in IRQ] + ['SysTick_Handler']
+    targets = dict.fromkeys(handlers, 'stm32f4xx_it')
+    targets.update(HAL_InitTick='stm32f4xx_hal', HAL_Init='stm32f4xx_hal',
+                   HAL_RCC_ClockConfig='stm32f4xx_hal_rcc', HAL_IncTick='stm32f4xx_hal')
+    for sym, obj in targets.items():
+        one(r'^\s*' + sym + r'\s+0x\w+\s+Thumb Code\s+[1-9]\d*\s+' + obj + r'\.o\(i\.' + sym + r'\)', link)
+    enabled = re.findall(r'^\s*(\w+_IRQHandler)\s+0x\w+\s+Thumb Code\s+[1-9]\d*\s+', link, re.M)
+    require(sorted(enabled) == sorted(handlers[:-1]), 'unexpected linked interrupt')
+    edges = [('main', 'HAL_Init'), ('main', 'SystemClock_Config'), ('SystemClock_Config', 'HAL_RCC_ClockConfig'),
+             ('HAL_Init', 'HAL_NVIC_SetPriorityGrouping'), ('HAL_Init', 'HAL_InitTick'),
+             ('HAL_RCC_ClockConfig', 'HAL_InitTick'), ('HAL_InitTick', 'HAL_SYSTICK_Config'),
+             ('HAL_InitTick', 'HAL_NVIC_SetPriority'), ('SysTick_Handler', 'HAL_IncTick'),
+             ('CAN1_RX0_IRQHandler', 'CanF4_RxIrq'), ('CAN1_SCE_IRQHandler', 'CanF4_ErrorIrq'),
+             ('EXTI15_10_IRQHandler', 'StepperHw_Exti'), ('TIM5_IRQHandler', 'StepperHw_Irq')]
+    for caller, callee in edges:
+        one(r'\(i\.' + caller + r'\) refers to \w+\.o\(i\.' + callee + r'\) for ' + callee + r'\s*$', link)
+    for handler in handlers:
+        one(r'^\s*DCD\s+' + handler + r'\b', docs['asm'])
+
+
+def stack_budget(html, actual):
+    # The linker omits Max Depth for zero-stack leaves and zero-cost tail calls.
+    blocks = re.split(r'<P><STRONG><a name="[^"]+"></a>', html)[1:]
+    def depth(name):
+        matches = [b for b in blocks if b.startswith(name + '</STRONG>')]
+        require(len(matches) == 1, 'missing or duplicate stack node ' + name)
+        block = matches[0]
+        require('unknown' not in block.lower(), 'unknown depth ' + name)
+        own = int(one(r'Stack size (\d+) bytes', block)[1])
+        if 'Max Depth' in block:
+            value = int(one(r'Max Depth = (\d+)<LI>', block)[1])
+            require(value >= own, 'invalid depth ' + name)
+            return value
+        require(not own, 'missing depth ' + name)
+        if '[Calls]' in block:
+            require(name == 'SysTick_Handler' and 'HAL_IncTick' in block and block.count('[Calls]') == 1,
+                    'unresolved tail call ' + name)
+            return depth('HAL_IncTick')
+        return 0
+    # One level of indirect calls through the immutable CAN port. Include the
+    # deepest possible callback even if the longest main path does not call it.
+    callbacks = re.findall(r'>(\w+)</a> from bsp_can_f4.o\(i\.\w+\) referenced from bsp_can_f4.o\(\.constdata\)', html)
+    require(sorted(callbacks) == sorted('sample clear_done submit abort_all pending discard stop deinit reset init filter start notify bus_off flush'.split()), 'unbounded CAN callback set')
+    indirect = max(depth(n) for n in callbacks)
+    levels = [depth('SysTick_Handler'), depth('TIM5_IRQHandler'),
+              max(depth('EXTI15_10_IRQHandler'), depth('CAN1_SCE_IRQHandler')), depth('CAN1_RX0_IRQHandler')]
+    # Extended exception frame plus possible alignment word on each entry.
+    worst = depth('main') + indirect + sum(levels) + 4 * (104 + 4)
+    require(worst <= actual * 3 // 5, 'nested stack exceeds 60 percent')
+    return worst, levels, indirect
+
+
+def audit_link(board, flash, ram):
+    require(board in ('master-g0b1', 'slave-f405'), 'unknown board')
+    docs = read_link(board)
+    sizes, actual = partitions(board, docs, flash, ram)
+    print(f'[MAP] {board} {sizes} MSP_actual={actual}')
+    if board == 'slave-f405':
+        audit_irq(docs)
+        worst, levels, indirect = stack_budget(docs['htm'], actual)
+        print(f'[IRQ] {IRQ} SysTick=3 group=4 HAL_InitTick and clock reconfiguration verified')
+        print(f'[STACK] levels={levels} callback={indirect} S_worst={worst} limit={actual*3//5}')
+
+
 def main():
+    if len(sys.argv) == 5 and sys.argv[1] == '--keil':
+        audit_link(sys.argv[2], int(sys.argv[3]), int(sys.argv[4]))
+        return 0
     errors = []
     files = paths('ls-files', '-z', '--cached', '--others', '--exclude-standard')
     staged = paths('diff', '--cached', '--name-only', '-z')

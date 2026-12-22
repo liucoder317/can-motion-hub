@@ -88,6 +88,39 @@ static bool send(uint16_t id, uint8_t cmd, uint32_t gen)
     return CanCore_TrySend(&core, &port, &req);
 }
 
+static void stepper_management(void)
+{
+    for (unsigned i = 0; i < 2U; ++i) {
+        reset();
+        assert(send(i ? 0x202U : 0x401U, 0U, 0U));
+        scanned(1U);
+        assert(send(0x301U + i, MOTION_CAN_CTRL_DISABLE, 0U));
+        assert(aborts == 1U && core.tx_slots[0].retired);
+        hw.bar = 0U;
+        hw.bto = 2U;
+        hw.fqs = 2U << 16U;
+        CanCore_Service(&core, &port);
+        assert(!send(0x301U + i, MOTION_CAN_CTRL_ENABLE, 0U));
+        hw.brp = 0U;
+        hw.bcf = 1U;
+        CanCore_Service(&core, &port);
+        assert(send(0x301U + i, MOTION_CAN_CTRL_ENABLE, 0U));
+    }
+    reset();
+    assert(!send(0x301U, MOTION_CAN_CTRL_HOMING, 0U));
+    assert(send(0x302U, MOTION_CAN_CTRL_HOMING, 0U));
+    reset();
+    core.safety_latch = true;
+    assert(!send(0x302U, MOTION_CAN_CTRL_HOMING, 0U));
+    assert(!send(0x202U, 0U, 0U) && !send(0x401U, 0U, 0U));
+    assert(send(0x700U, MOTION_CAN_STATE_FAULT_LATCHED, 0U));
+    assert(!CanCore_Release(&core, 0U));
+    hw.bar = 0U;
+    hw.bto = 1U;
+    CanCore_Service(&core, &port);
+    assert(CanCore_Release(&core, 0U));
+}
+
 static void slots_and_abort(void)
 {
     reset();
@@ -279,6 +312,7 @@ static void recovery_paths(void)
 
 int main(void)
 {
+    RUN(stepper_management);
     RUN(slots_and_abort);
     RUN(management_and_safety);
     RUN(preemption_and_scan);

@@ -22,6 +22,8 @@
 #include "stm32f4xx_it.h"
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
+#include "bsp_stepper_hw.h"
+#include "bsp_can_f4.h"
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/
@@ -70,6 +72,7 @@ extern TIM_HandleTypeDef htim5;
 void NMI_Handler(void)
 {
   /* USER CODE BEGIN NonMaskableInt_IRQn 0 */
+  StepperHw_EarlyOff();
 
   /* USER CODE END NonMaskableInt_IRQn 0 */
   /* USER CODE BEGIN NonMaskableInt_IRQn 1 */
@@ -85,6 +88,7 @@ void NMI_Handler(void)
 void HardFault_Handler(void)
 {
   /* USER CODE BEGIN HardFault_IRQn 0 */
+  StepperHw_EarlyOff();
 
   /* USER CODE END HardFault_IRQn 0 */
   while (1)
@@ -100,6 +104,7 @@ void HardFault_Handler(void)
 void MemManage_Handler(void)
 {
   /* USER CODE BEGIN MemoryManagement_IRQn 0 */
+  StepperHw_EarlyOff();
 
   /* USER CODE END MemoryManagement_IRQn 0 */
   while (1)
@@ -115,6 +120,7 @@ void MemManage_Handler(void)
 void BusFault_Handler(void)
 {
   /* USER CODE BEGIN BusFault_IRQn 0 */
+  StepperHw_EarlyOff();
 
   /* USER CODE END BusFault_IRQn 0 */
   while (1)
@@ -130,6 +136,7 @@ void BusFault_Handler(void)
 void UsageFault_Handler(void)
 {
   /* USER CODE BEGIN UsageFault_IRQn 0 */
+  StepperHw_EarlyOff();
 
   /* USER CODE END UsageFault_IRQn 0 */
   while (1)
@@ -205,10 +212,13 @@ void SysTick_Handler(void)
 void CAN1_RX0_IRQHandler(void)
 {
   /* USER CODE BEGIN CAN1_RX0_IRQn 0 */
+  CanF4_RxIrq();
+#if !defined(STM32F405xx)
 
   /* USER CODE END CAN1_RX0_IRQn 0 */
   HAL_CAN_IRQHandler(&hcan1);
   /* USER CODE BEGIN CAN1_RX0_IRQn 1 */
+#endif
 
   /* USER CODE END CAN1_RX0_IRQn 1 */
 }
@@ -219,10 +229,13 @@ void CAN1_RX0_IRQHandler(void)
 void CAN1_SCE_IRQHandler(void)
 {
   /* USER CODE BEGIN CAN1_SCE_IRQn 0 */
+  CanF4_ErrorIrq();
+#if !defined(STM32F405xx)
 
   /* USER CODE END CAN1_SCE_IRQn 0 */
   HAL_CAN_IRQHandler(&hcan1);
   /* USER CODE BEGIN CAN1_SCE_IRQn 1 */
+#endif
 
   /* USER CODE END CAN1_SCE_IRQn 1 */
 }
@@ -233,11 +246,14 @@ void CAN1_SCE_IRQHandler(void)
 void EXTI15_10_IRQHandler(void)
 {
   /* USER CODE BEGIN EXTI15_10_IRQn 0 */
+  StepperHw_Exti();
+#if !defined(STM32F405xx)
 
   /* USER CODE END EXTI15_10_IRQn 0 */
   HAL_GPIO_EXTI_IRQHandler(X_AXIS_ZERO_Pin);
   HAL_GPIO_EXTI_IRQHandler(HARD_STOP_FB_Pin);
   /* USER CODE BEGIN EXTI15_10_IRQn 1 */
+#endif
 
   /* USER CODE END EXTI15_10_IRQn 1 */
 }
@@ -248,10 +264,13 @@ void EXTI15_10_IRQHandler(void)
 void TIM5_IRQHandler(void)
 {
   /* USER CODE BEGIN TIM5_IRQn 0 */
+  StepperHw_Irq();
+#if !defined(STM32F405xx)
 
   /* USER CODE END TIM5_IRQn 0 */
   HAL_TIM_IRQHandler(&htim5);
   /* USER CODE BEGIN TIM5_IRQn 1 */
+#endif
 
   /* USER CODE END TIM5_IRQn 1 */
 }

@@ -19,7 +19,10 @@ try {
     $f4Motion = 'slave-f405/App/stepper_motion.c'
     $f4Can = 'slave-f405/Bsp/bsp_can_f4_core.c'
     $f4Slave = 'slave-f405/App/slave_stepper.c'
+    $flags += '-Itests/registers'
     $suites = [ordered]@{
+        test_dual = @($proto, $hub, $can)
+        test_f4_app = @($proto, $hub, $f4Safety, $f4Motion, $f4Can, $f4Slave)
         test_can_proto = @($proto)
         test_hub_master = @($proto, $hub)
         test_bsp_can_g0_logic = @($proto, $can, $hub)
@@ -38,6 +41,8 @@ try {
         if ($LASTEXITCODE -ne 0) { $failed += $name }
     }
     if ($failed.Count) { throw "Failed suites: $failed" }
+    & python -B -X utf8 tests/test_repo.py
+    if ($LASTEXITCODE -ne 0) { throw 'Generated tree regression failed' }
     & python -B -X utf8 tools/check_repo.py
     if ($LASTEXITCODE -ne 0) { throw 'Repository checks failed' }
     Write-Host '[PASS] All host suites and repository checks'

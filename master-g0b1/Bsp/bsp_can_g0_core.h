@@ -18,7 +18,7 @@ typedef struct
     CanSlotKind_t kind;
     uint16_t can_id;
     uint32_t tx_gen, token;
-    bool abort_requested;
+    bool abort_requested, retired; /* 所属轴已停发，等待硬件确认撤销 */
 } CanSlot_t;
 
 typedef struct
