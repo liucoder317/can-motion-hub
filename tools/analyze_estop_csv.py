@@ -51,7 +51,13 @@ def load_digital_transitions(
     ch_can: str | None,
     ch_fault: str | None,
     ch_dbg: str | None,
-) -> tuple[list[tuple[float, int]], list[tuple[float, int]], list[tuple[float, int]]]:
+    ch_f4: str | None = None,
+) -> tuple[
+    list[tuple[float, int]],
+    list[tuple[float, int]],
+    list[tuple[float, int]],
+    list[tuple[float, int]],
+]:
     """Load per-channel (time_s, level) change events from a Logic 2 digital CSV."""
     with csv_path.open("r", encoding="utf-8-sig", newline="") as f:
         reader = csv.DictReader(f)
@@ -66,12 +72,18 @@ def load_digital_transitions(
             if (ch_dbg is not None or len(headers) > 3)
             else None
         )
+        f4_col = (
+            find_column(headers, [ch_f4] if ch_f4 else ["Channel 3", "CH3", "ENN", "F405", "PB2"], 4)
+            if (ch_f4 is not None or len(headers) > 4)
+            else None
+        )
 
         can_ev: list[tuple[float, int]] = []
         fault_ev: list[tuple[float, int]] = []
         dbg_ev: list[tuple[float, int]] = []
+        f4_ev: list[tuple[float, int]] = []
 
-        prev_can = prev_fault = prev_dbg = None
+        prev_can = prev_fault = prev_dbg = prev_f4 = None
         for row in reader:
             t = float(row[t_col])
             v_can = 1 if int(float(row[can_col])) != 0 else 0
@@ -87,8 +99,13 @@ def load_digital_transitions(
                 if v_dbg != prev_dbg:
                     dbg_ev.append((t, v_dbg))
                     prev_dbg = v_dbg
+            if f4_col is not None:
+                v_f4 = 1 if int(float(row[f4_col])) != 0 else 0
+                if v_f4 != prev_f4:
+                    f4_ev.append((t, v_f4))
+                    prev_f4 = v_f4
 
-    return can_ev, fault_ev, dbg_ev
+    return can_ev, fault_ev, dbg_ev, f4_ev
 
 
 def decode_can_estop_from_digital(
@@ -282,30 +299,32 @@ def pair_estop_latencies(
     sofs: list[float],
     fault_ev: list[tuple[float, int]],
     max_window_s: float = 0.010,
+    edge: str = "falling",
 ) -> tuple[list[tuple[float, float, float]], int, int]:
-    """Pair each 0x000 SOF with the first fault falling edge (1 -> 0) within max_window_s."""
-    fall_times = [
+    """Pair each trigger with the first target edge ('falling' 1->0 or 'rising' 0->1) within max_window_s."""
+    want_prev, want_curr = (1, 0) if edge == "falling" else (0, 1)
+    edge_times = [
         fault_ev[i][0]
         for i in range(1, len(fault_ev))
-        if fault_ev[i - 1][1] == 1 and fault_ev[i][1] == 0
+        if fault_ev[i - 1][1] == want_prev and fault_ev[i][1] == want_curr
     ]
 
     pairs: list[tuple[float, float, float]] = []
-    used_falls: set[int] = set()
-    f_idx = 0
+    used_edges: set[int] = set()
+    e_idx = 0
     for sof in sofs:
-        while f_idx < len(fall_times) and fall_times[f_idx] < sof:
-            f_idx += 1
-        if f_idx < len(fall_times):
-            dt = fall_times[f_idx] - sof
-            if 0.0 <= dt <= max_window_s and f_idx not in used_falls:
-                pairs.append((sof, fall_times[f_idx], dt))
-                used_falls.add(f_idx)
-                f_idx += 1
+        while e_idx < len(edge_times) and edge_times[e_idx] < sof:
+            e_idx += 1
+        if e_idx < len(edge_times):
+            dt = edge_times[e_idx] - sof
+            if 0.0 <= dt <= max_window_s and e_idx not in used_edges:
+                pairs.append((sof, edge_times[e_idx], dt))
+                used_edges.add(e_idx)
+                e_idx += 1
 
     unpaired_sofs = len(sofs) - len(pairs)
-    unpaired_falls = len(fall_times) - len(used_falls)
-    return pairs, unpaired_sofs, unpaired_falls
+    unpaired_edges = len(edge_times) - len(used_edges)
+    return pairs, unpaired_sofs, unpaired_edges
 
 
 def measure_positive_pulses(dbg_ev: list[tuple[float, int]]) -> list[tuple[float, float]]:
@@ -329,8 +348,15 @@ def main() -> int:
     ap.add_argument("--digital", required=True, help="Logic 2 digital transition CSV path")
     ap.add_argument("--can", default="", help="Optional Logic 2 CAN Analyzer CSV path")
     ap.add_argument("--ch-can", default=None, help="CAN channel column name (default: auto CH0)")
-    ap.add_argument("--ch-fault", default=None, help="Fault/MOE pin column name (default: auto CH1)")
-    ap.add_argument("--ch-dbg", default=None, help="PB9 debug pin column name (default: auto CH2)")
+    ap.add_argument("--ch-fault", default=None, help="G431 fault/MOE pin column name (default: auto CH1)")
+    ap.add_argument("--ch-dbg", default=None, help="G431 PB9 debug pin column name (default: auto CH2)")
+    ap.add_argument("--ch-f4", default=None, help="Optional F405 ENN/PB2 pin column name (default: auto CH3 if present)")
+    ap.add_argument(
+        "--f4-edge",
+        choices=("rising", "falling"),
+        default="rising",
+        help="F405 disable edge: 'rising' for P5-1 TMC2209 ENN (default), 'falling' for MCU PB2",
+    )
     ap.add_argument(
         "--trigger-mode",
         choices=("can", "pulse"),
@@ -347,12 +373,12 @@ def main() -> int:
     )
     ap.add_argument("--max-window-ms", type=float, default=10.0, help="Max pairing window (ms, default: 10.0)")
     ap.add_argument("--kpi-ms", type=float, default=1.0, help="Estop KPI threshold (ms, default: 1.0)")
-    ap.add_argument("--pb9-hard-us", type=float, default=23.2, help="PB9 hard budget (us, default: 23.2)")
-    ap.add_argument("--pb9-ref-us", type=float, default=20.0, help="PB9 target ref (us, default: 20.0)")
+    ap.add_argument("--pb9-hard-us", type=float, default=50.0, help="PB9 full-ISR period hard budget (us, default: 50.0)")
+    ap.add_argument("--pb9-ref-us", type=float, default=28.0, help="PB9 target ref (us, default: 28.0)")
     args = ap.parse_args()
 
-    can_ev, fault_ev, dbg_ev = load_digital_transitions(
-        Path(args.digital), args.ch_can, args.ch_fault, args.ch_dbg
+    can_ev, fault_ev, dbg_ev, f4_ev = load_digital_transitions(
+        Path(args.digital), args.ch_can, args.ch_fault, args.ch_dbg, args.ch_f4
     )
 
     if args.trigger_mode == "pulse":
@@ -363,10 +389,12 @@ def main() -> int:
         ]
         src_desc = "Digital rising edge on CH0 (G0B1 PA15 0x000 submit)"
         metric_label = "G0B1 PA15 (0x000 submit) -> G431 PA15 (MOE=0)"
+        f4_label = f"G0B1 PA15 (0x000 submit) -> F405 ENN ({args.f4_edge})"
     elif args.can:
         sofs = load_can_estop_from_analyzer_csv(Path(args.can), target_id=0x000, target_cmd=0x01)
         src_desc = f"CAN Analyzer CSV ({Path(args.can).name})"
-        metric_label = "0x000 SOF -> PA15 falling"
+        metric_label = "0x000 SOF -> G431 PA15 falling"
+        f4_label = f"0x000 SOF -> F405 ENN ({args.f4_edge})"
     else:
         sofs = decode_can_estop_from_digital(
             can_ev,
@@ -376,33 +404,44 @@ def main() -> int:
             target_cmd=0x01,
         )
         src_desc = f"Built-in {args.bitrate // 1000} kbps decoder (dominant={args.can_dominant})"
-        metric_label = "0x000 SOF -> PA15 falling"
+        metric_label = "0x000 SOF -> G431 PA15 falling"
+        f4_label = f"0x000 SOF -> F405 ENN ({args.f4_edge})"
+
+    def report_axis(title: str, pairs: list[tuple[float, float, float]], unp_trig: int, unp_edge: int) -> list[float]:
+        dts = sorted(dt * 1e6 for _, _, dt in pairs)
+        print(f"=== Estop Disable Latency ({title}) ===")
+        print(f"Trigger source   : {src_desc}")
+        print(f"Detected triggers: {len(sofs)}")
+        print(f"Valid paired N   : {len(pairs)}")
+        print(f"Unpaired trigger : {unp_trig}")
+        print(f"Unpaired edge    : {unp_edge}")
+        if dts:
+            p50 = percentile_exact_rank(dts, 0.50)
+            p95 = percentile_exact_rank(dts, 0.95)
+            p99 = percentile_exact_rank(dts, 0.99)
+            over_kpi = sum(1 for x in dts if x > args.kpi_ms * 1000.0)
+            print(
+                f"min={dts[0]:.2f} us | P50={p50:.2f} us | P95={p95:.2f} us | "
+                f"P99={p99:.2f} us | max={dts[-1]:.2f} us ({dts[-1] / 1000.0:.4f} ms) | "
+                f"mean={statistics.fmean(dts):.2f} us"
+            )
+            print(f"Exceed {args.kpi_ms:.2f} ms   : {over_kpi}")
+        else:
+            print("WARN: no valid trigger -> disable edge pairs found.")
+        return dts
 
     pairs, unpaired_sofs, unpaired_falls = pair_estop_latencies(
-        sofs, fault_ev, max_window_s=args.max_window_ms / 1000.0
+        sofs, fault_ev, max_window_s=args.max_window_ms / 1000.0, edge="falling"
     )
-    dts_us = sorted(dt * 1e6 for _, _, dt in pairs)
+    dts_us = report_axis(metric_label, pairs, unpaired_sofs, unpaired_falls)
 
-    print(f"=== Estop Disable Latency ({metric_label}) ===")
-    print(f"Trigger source   : {src_desc}")
-    print(f"Detected triggers: {len(sofs)}")
-    print(f"Valid paired N   : {len(pairs)}")
-    print(f"Unpaired trigger : {unpaired_sofs}")
-    print(f"Unpaired falling : {unpaired_falls}")
-
-    if dts_us:
-        p50 = percentile_exact_rank(dts_us, 0.50)
-        p95 = percentile_exact_rank(dts_us, 0.95)
-        p99 = percentile_exact_rank(dts_us, 0.99)
-        over_kpi = sum(1 for x in dts_us if x > args.kpi_ms * 1000.0)
-        print(
-            f"min={dts_us[0]:.2f} us | P50={p50:.2f} us | P95={p95:.2f} us | "
-            f"P99={p99:.2f} us | max={dts_us[-1]:.2f} us ({dts_us[-1] / 1000.0:.4f} ms) | "
-            f"mean={statistics.fmean(dts_us):.2f} us"
+    f4_dts_us: list[float] = []
+    if f4_ev:
+        print()
+        f4_pairs, f4_unp_trig, f4_unp_edge = pair_estop_latencies(
+            sofs, f4_ev, max_window_s=args.max_window_ms / 1000.0, edge=args.f4_edge
         )
-        print(f"Exceed {args.kpi_ms:.2f} ms   : {over_kpi}")
-    else:
-        print("WARN: no valid 0x000 -> fault falling edge pairs found.")
+        f4_dts_us = report_axis(f4_label, f4_pairs, f4_unp_trig, f4_unp_edge)
 
     print("\n=== Fast-Loop PB9 Positive Pulse Width ===")
     pulses = measure_positive_pulses(dbg_ev)
@@ -423,15 +462,22 @@ def main() -> int:
     else:
         print("No PB9 pulses detected (channel absent or constant).")
 
-    if dts_us:
+    if dts_us or f4_dts_us:
         print("\n=== Markdown Summary ===")
         print("| Metric | N | min | P50 | P95 | P99 | max | Gate |")
         print("|---|---:|---:|---:|---:|---:|---:|---|")
-        print(
-            f"| {metric_label} | {len(dts_us)} | {dts_us[0]:.1f} us | "
-            f"{percentile_exact_rank(dts_us, 0.50):.1f} us | {percentile_exact_rank(dts_us, 0.95):.1f} us | "
-            f"{percentile_exact_rank(dts_us, 0.99):.1f} us | {dts_us[-1]:.1f} us | <= {args.kpi_ms:.1f} ms |"
-        )
+        if dts_us:
+            print(
+                f"| {metric_label} | {len(dts_us)} | {dts_us[0]:.1f} us | "
+                f"{percentile_exact_rank(dts_us, 0.50):.1f} us | {percentile_exact_rank(dts_us, 0.95):.1f} us | "
+                f"{percentile_exact_rank(dts_us, 0.99):.1f} us | {dts_us[-1]:.1f} us | <= {args.kpi_ms:.1f} ms |"
+            )
+        if f4_dts_us:
+            print(
+                f"| {f4_label} | {len(f4_dts_us)} | {f4_dts_us[0]:.1f} us | "
+                f"{percentile_exact_rank(f4_dts_us, 0.50):.1f} us | {percentile_exact_rank(f4_dts_us, 0.95):.1f} us | "
+                f"{percentile_exact_rank(f4_dts_us, 0.99):.1f} us | {f4_dts_us[-1]:.1f} us | <= {args.kpi_ms:.1f} ms |"
+            )
         if pulses:
             widths = sorted(w for _, w in pulses)
             print(
@@ -440,7 +486,7 @@ def main() -> int:
                 f"{percentile_exact_rank(widths, 0.99):.2f} us | {widths[-1]:.2f} us | < {args.pb9_hard_us:.1f} us |"
             )
 
-    return 0 if dts_us else 1
+    return 0 if (dts_us or f4_dts_us) else 1
 
 
 if __name__ == "__main__":

@@ -189,12 +189,15 @@ class WinSerialPort:
 class DryRunPort:
     """Offline simulator for self-testing the cycle runner without hardware."""
 
-    def __init__(self, fail_reset_once_at: int = 3) -> None:
+    def __init__(self, dual: bool = False, fail_reset_once_at: int = 3) -> None:
         self._queue: list[str] = []
+        self._dual = dual
         self._state = 1
+        self._stepper_state = 1
         self._latch = 0
         self._estop_req = 0
         self._reset_attempts = 0
+        self._reset1_ok = False
         self._fail_reset_once_at = fail_reset_once_at
 
     def open(self) -> None:
@@ -208,33 +211,60 @@ class DryRunPort:
 
     def write_line(self, line: str) -> None:
         if line == "status":
-            phase = 5 if self._state == 3 else 1
+            phase = 5 if self._state == 3 else 0
             self._queue.extend(
                 [
                     f"state={self._state} phase={phase} online=1 pos=0 target=0 fault=0 node=0 aux=0 at=0 alert=0 warn=0/0 echo=0",
                     f"latch={self._latch} gen=1 offline=0 bo=0/0 TEC=0 REC=0 LEC=0 RF0L=0 drop=0 gap=0 throttle=0",
                     f"estop=req/enq/tx/timeout {self._estop_req}/{self._estop_req}/{self._estop_req}/0 jitter_ms=0 overrun=0 uart_drop=0 result=0",
-                    "stack_peak_pct safety=25 control=34 cli=40",
+                    f"stepper online={1 if self._dual else 0} state={self._stepper_state} homed={1 if self._dual else 0} pos_001mm=1000",
+                    "stack_peak_pct safety=25 control=36 cli=41",
                 ]
             )
         elif line == "enable 1":
             self._state = 3
             self._queue.extend(["queued", "accepted"])
+        elif line == "enable 2":
+            self._stepper_state = 3
+            self._queue.extend(["queued", "accepted"])
+        elif line == "disable":
+            self._state = 1
+            self._stepper_state = 1
+            self._queue.extend(["queued", "accepted"])
         elif line == "estop":
             self._state = 5
+            self._stepper_state = 5
             self._latch = 1
+            self._reset1_ok = False
             self._estop_req += 1
             self._queue.append("estop requested")
         elif line == "clear_estop":
             self._queue.extend(["queued", "accepted"])
         elif line == "reset 1":
             self._reset_attempts += 1
-            if self._reset_attempts == self._fail_reset_once_at:
-                self._queue.extend(["queued", "rejected"])
+            if not self._dual:
+                if self._reset_attempts == self._fail_reset_once_at:
+                    self._queue.extend(["queued", "rejected"])
+                else:
+                    self._state = 1
+                    self._latch = 0
+                    self._queue.extend(["queued", "reset confirmed, idle"])
             else:
-                self._state = 1
-                self._latch = 0
-                self._queue.extend(["queued", "reset confirmed, idle"])
+                self._reset1_ok = True
+                self._queue.append("queued")
+        elif line == "reset 2":
+            if self._dual and self._reset1_ok:
+                if self._reset_attempts == self._fail_reset_once_at:
+                    self._reset_attempts += 1
+                    self._queue.extend(["queued", "rejected"])
+                else:
+                    self._state = 1
+                    self._stepper_state = 1
+                    self._latch = 0
+                    self._reset1_ok = False
+                    self._queue.extend(["queued", "reset confirmed, idle"])
+            else:
+                self._queue.extend(["queued", "rejected"])
         else:
             self._queue.append("invalid command or range")
 
@@ -248,8 +278,10 @@ class DryRunPort:
 def parse_kv_pairs(lines: list[str]) -> dict[str, str]:
     kv: dict[str, str] = {}
     for line in lines:
+        is_stepper = line.lstrip().startswith("stepper ")
         for k, v in re.findall(r"([A-Za-z0-9_]+)=([^\s]+)", line):
-            kv[k] = v
+            key = f"stepper_{k}" if is_stepper else k
+            kv[key] = v
     return kv
 
 
@@ -257,14 +289,27 @@ def read_status(port, log_fn, timeout_s: float = 1.5) -> tuple[list[str], dict[s
     port.write_line("status")
     lines: list[str] = []
     deadline = time.monotonic() + timeout_s
-    while len(lines) < 4 and time.monotonic() < deadline:
+    while len(lines) < 6 and time.monotonic() < deadline:
         ln = port.read_line(max(0.05, deadline - time.monotonic()))
         if ln is None:
             break
         if ln:
             lines.append(ln)
             log_fn(f"RX: {ln}")
+            if ln.startswith("stack_peak_pct"):
+                break
     return lines, parse_kv_pairs(lines)
+
+
+def drain_lines(port, log_fn, duration_s: float) -> list[str]:
+    seen: list[str] = []
+    deadline = time.monotonic() + duration_s
+    while time.monotonic() < deadline:
+        ln = port.read_line(min(0.04, max(0.01, deadline - time.monotonic())))
+        if ln:
+            seen.append(ln)
+            log_fn(f"RX: {ln}")
+    return seen
 
 
 def send_and_wait(port, cmd: str, expect_tokens: tuple[str, ...], log_fn, timeout_s: float = 2.0) -> tuple[str | None, list[str]]:
@@ -286,6 +331,44 @@ def send_and_wait(port, cmd: str, expect_tokens: tuple[str, ...], log_fn, timeou
     return None, seen
 
 
+def perform_reset(port, dual: bool, log_fn, timeout_s: float = 2.0) -> str | None:
+    if not dual:
+        tok, _ = send_and_wait(
+            port,
+            "reset 1",
+            ("reset confirmed, idle", "rejected", "reset refused", "timeout", "tx failed"),
+            log_fn,
+            timeout_s=timeout_s,
+        )
+        return tok
+
+    tok1, _ = send_and_wait(
+        port,
+        "reset 1",
+        ("queued", "reset confirmed, idle", "rejected", "reset refused", "timeout", "tx failed"),
+        log_fn,
+        timeout_s=timeout_s,
+    )
+    if tok1 != "queued":
+        return tok1
+    extra = drain_lines(port, log_fn, 0.14)
+    for ln in extra:
+        for err_tok in ("rejected", "reset refused", "timeout", "tx failed"):
+            if err_tok in ln:
+                return err_tok
+        if "reset confirmed, idle" in ln:
+            return "reset confirmed, idle"
+
+    tok2, _ = send_and_wait(
+        port,
+        "reset 2",
+        ("reset confirmed, idle", "rejected", "reset refused", "timeout", "tx failed"),
+        log_fn,
+        timeout_s=timeout_s,
+    )
+    return tok2
+
+
 def run_cycles(args: argparse.Namespace) -> int:
     log_lines: list[str] = []
 
@@ -295,25 +378,37 @@ def run_cycles(args: argparse.Namespace) -> int:
         log_lines.append(entry)
         print(entry, flush=True)
 
-    port = DryRunPort() if args.dry_run else WinSerialPort(args.port, args.baud)
+    port = DryRunPort(dual=args.dual) if args.dry_run else WinSerialPort(args.port, args.baud)
     port.open()
     try:
         time.sleep(0.1)
         port.flush_rx()
 
-        log(f"=== Start estop cycle test: port={args.port}, rounds={args.rounds}, hold_ms={args.hold_ms}, settle_ms={args.settle_ms} ===")
+        mode_str = "dual-axis" if args.dual else "single-axis"
+        log(
+            f"=== Start estop cycle test ({mode_str}): port={args.port}, rounds={args.rounds}, "
+            f"hold_ms={args.hold_ms}, settle_ms={args.settle_ms} ==="
+        )
         _, st_start = read_status(port, log)
         if not st_start:
             log("ERROR: no response to initial 'status'. Check COM port, baud rate (115200), and G0B1 power.")
             return 2
 
         if st_start.get("online") != "1":
-            log(f"ERROR: slave not online (online={st_start.get('online')}). Abort before starting cycles.")
+            log(f"ERROR: node 1 not online (online={st_start.get('online')}). Abort before starting cycles.")
             return 2
 
-        if st_start.get("state") == "3":
+        if args.dual:
+            if st_start.get("stepper_online") != "1":
+                log(f"ERROR: node 2 not online (stepper_online={st_start.get('stepper_online')}). Abort.")
+                return 2
+            if st_start.get("stepper_homed") != "1":
+                log("ERROR: node 2 is not homed (homed=0). Run 'home 2' after verifying travel clearance first.")
+                return 2
+
+        if st_start.get("state") == "3" or (args.dual and st_start.get("stepper_state") == "3"):
             if not args.pre_clear:
-                log("ERROR: node is currently OP_ENABLED (state=3). Disable manually or pass --pre-clear.")
+                log("ERROR: axis is currently OP_ENABLED (state=3). Disable manually or pass --pre-clear.")
                 return 2
             log("Pre-disabling active OP_ENABLED state (--pre-clear)...")
             send_and_wait(port, "disable", ("accepted", "rejected", "timeout"), log)
@@ -327,7 +422,7 @@ def run_cycles(args: argparse.Namespace) -> int:
             log("Pre-clearing existing latch (--pre-clear)...")
             send_and_wait(port, "clear_estop", ("accepted", "rejected", "timeout"), log)
             time.sleep(0.15)
-            tok, _ = send_and_wait(port, "reset 1", ("reset confirmed, idle", "rejected", "reset refused", "timeout"), log)
+            tok = perform_reset(port, args.dual, log)
             if tok != "reset confirmed, idle":
                 log(f"ERROR: pre-clear reset failed ({tok}).")
                 return 2
@@ -347,29 +442,62 @@ def run_cycles(args: argparse.Namespace) -> int:
                 timeout_s=2.0,
             )
             if tok != "accepted":
-                log(f"WARN: round {idx} enable failed ({tok})")
+                log(f"WARN: round {idx} enable 1 failed ({tok})")
                 failed_rounds += 1
                 break
 
-            # Wait up to 600 ms for G0B1 50 ms seeding + <=40 ms enable handshake to reach OP_ENABLED (state=3, phase=5)
-            reached_op = False
-            en_deadline = time.monotonic() + 0.6
+            # Wait up to 600 ms for node 1 seeding + enable handshake to finish before enabling node 2
+            reached_n1 = False
+            en1_deadline = time.monotonic() + 0.6
             last_state = "?"
             last_phase = "?"
-            while time.monotonic() < en_deadline:
+            while time.monotonic() < en1_deadline:
                 time.sleep(0.06)
-                _, st_en = read_status(port, log)
-                last_state = st_en.get("state", "?")
-                last_phase = st_en.get("phase", "?")
+                _, st_en1 = read_status(port, log)
+                last_state = st_en1.get("state", "?")
+                last_phase = st_en1.get("phase", "?")
                 if last_state == "3" and last_phase == "5":
-                    reached_op = True
+                    reached_n1 = True
                     break
-                if st_en.get("latch") == "1" or last_state == "5":
+                if st_en1.get("latch") == "1" or last_state == "5":
                     break
-            if not reached_op:
-                log(f"WARN: round {idx} did not reach OP_ENABLED (state={last_state}, phase={last_phase})")
+            if not reached_n1:
+                log(
+                    f"WARN: round {idx} node 1 did not reach OP_ENABLED "
+                    f"(state={last_state}, phase={last_phase})"
+                )
                 failed_rounds += 1
                 break
+
+            if args.dual:
+                tok2, _ = send_and_wait(
+                    port,
+                    "enable 2",
+                    ("accepted", "rejected", "timeout", "tx failed"),
+                    log,
+                    timeout_s=2.0,
+                )
+                if tok2 != "accepted":
+                    log(f"WARN: round {idx} enable 2 failed ({tok2})")
+                    failed_rounds += 1
+                    break
+
+                reached_n2 = False
+                en2_deadline = time.monotonic() + 0.6
+                last_stepper = "?"
+                while time.monotonic() < en2_deadline:
+                    time.sleep(0.06)
+                    _, st_en2 = read_status(port, log)
+                    last_stepper = st_en2.get("stepper_state", "?")
+                    if last_stepper == "3":
+                        reached_n2 = True
+                        break
+                    if st_en2.get("latch") == "1" or st_en2.get("state") == "5" or last_stepper == "5":
+                        break
+                if not reached_n2:
+                    log(f"WARN: round {idx} node 2 did not reach OP_ENABLED (stepper_state={last_stepper})")
+                    failed_rounds += 1
+                    break
 
             time.sleep(args.hold_ms / 1000.0)
 
@@ -397,13 +525,7 @@ def run_cycles(args: argparse.Namespace) -> int:
 
             reset_ok = False
             for attempt in range(1, args.reset_retry + 2):
-                tok, _ = send_and_wait(
-                    port,
-                    "reset 1",
-                    ("reset confirmed, idle", "rejected", "reset refused", "timeout", "tx failed"),
-                    log,
-                    timeout_s=2.0,
-                )
+                tok = perform_reset(port, args.dual, log, timeout_s=2.0)
                 if tok == "reset confirmed, idle":
                     reset_ok = True
                     break
@@ -428,6 +550,7 @@ def run_cycles(args: argparse.Namespace) -> int:
         _, st_end = read_status(port, log)
 
         log("=== Summary ===")
+        log(f"Mode               : {mode_str}")
         log(f"Target rounds      : {args.rounds}")
         log(f"Valid rounds       : {valid_rounds}")
         log(f"Failed rounds      : {failed_rounds}")
@@ -463,6 +586,7 @@ def main() -> int:
     ap.add_argument("--port", default="COM9", help="Serial port name (default: COM9)")
     ap.add_argument("--baud", type=int, default=115200, help="Baud rate (default: 115200)")
     ap.add_argument("--rounds", type=int, default=30, help="Number of estop cycles (default: 30)")
+    ap.add_argument("--dual", action="store_true", help="Enable and reset both node 1 (G431) and node 2 (F405)")
     ap.add_argument("--hold-ms", type=int, default=250, help="Hold time in OP_ENABLED before estop (ms)")
     ap.add_argument("--settle-ms", type=int, default=250, help="Wait time after estop before clear_estop (ms)")
     ap.add_argument("--gap-ms", type=int, default=150, help="Idle gap between rounds (ms)")
