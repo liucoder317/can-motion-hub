@@ -13,6 +13,10 @@
 | `foc‑joint‑servo` | `STM32G431CBU6`（170 MHz、20 kHz FOC、`SIT1050T` 经典 CAN） | 外部旋转关节从站（左端节点，保留板载 `R15` `120 Ω`） |
 | `PCAN‑USB` 旁路 | PCAN 兼容 USB-CAN（500 kbps，支路 `< 15 cm`） | 70～80% 背景填充帧注入与抓包统计（拔除 `120 Ω`） |
 
+### 系统分层与安全联锁架构
+
+![can-motion-hub 多轴运动控制主站与跨节点安全联锁架构](docs/assets/can_system_architecture.svg)
+
 ## 当前实测基线与边界（2026-12-19～21）
 
 > **实测范围**：以下台架数据仅覆盖 **`master-g0b1 ↔ foc-joint-servo` 双板通电联调**；`slave-f405` 全程未插电（仅保留 `H7` 作为无源右端 `120 Ω` 端接），不代表三板通电联调完成。完整记录见 [docs/test-log.md](docs/test-log.md)。

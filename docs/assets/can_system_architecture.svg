@@ -1,0 +1,262 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1440 896" width="1440" height="896" role="img" aria-labelledby="can-arch-title can-arch-desc">
+  <title id="can-arch-title">can-motion-hub · 多轴运动控制主站与跨节点安全联锁架构</title>
+  <desc id="can-arch-desc">基于 Classic CAN 500 kbps 与 FreeRTOS 的多轴运动控制与安全联锁系统架构图，展示上位机压测与取证层、STM32G0B1 三任务主站层、共享 can_proto 总线层，以及 STM32G431 FOC 旋转从站（已双板实测）与 STM32F405 隔离步进从站（代码单测就绪、实板待测）。</desc>
+  <defs>
+    <marker id="arrTeal" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#0F5C66"/>
+    </marker>
+    <marker id="arrBlue" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#2B5B84"/>
+    </marker>
+    <marker id="arrRed" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#B42318"/>
+    </marker>
+    <marker id="arrSlate" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#475569"/>
+    </marker>
+    <style>
+      .sans { font-family: "HarmonyOS Sans SC", "PingFang SC", "Microsoft YaHei", "Segoe UI", system-ui, sans-serif; }
+      .mono { font-family: "Cascadia Code", "JetBrains Mono", Consolas, monospace; }
+      .h-title { font-size: 19px; font-weight: 700; fill: #0F172A; }
+      .h-meta { font-size: 12px; fill: #526375; }
+      .z-lbl { font-size: 12.5px; font-weight: 700; }
+      .z-meta { font-size: 11.5px; font-weight: 600; }
+      .b-title { font-size: 13.5px; font-weight: 700; fill: #0F172A; text-anchor: middle; }
+      .b-title-teal { font-size: 13.5px; font-weight: 700; fill: #0F5C66; text-anchor: middle; }
+      .b-title-red { font-size: 13.5px; font-weight: 700; fill: #9A1E15; text-anchor: middle; }
+      .b-title-blue { font-size: 13.5px; font-weight: 700; fill: #1E496E; text-anchor: middle; }
+      .b-sub { font-size: 11.5px; fill: #334155; text-anchor: middle; }
+      .b-muted { font-size: 11px; fill: #526375; text-anchor: middle; }
+      .b-left-title { font-size: 12.5px; font-weight: 700; fill: #0F172A; }
+      .b-left { font-size: 11.5px; fill: #334155; }
+      .sig { font-size: 11px; font-weight: 600; }
+      .badge-txt { font-size: 11px; font-weight: 700; text-anchor: middle; }
+      .leg { font-size: 11.5px; fill: #3B4A5A; }
+    </style>
+  </defs>
+
+  <!-- Crisp Paper Sheet -->
+  <rect x="0.5" y="0.5" width="1439" height="895" rx="4" fill="#FFFFFF" stroke="#CBD5E1"/>
+
+  <!-- Header Bar -->
+  <rect x="0.5" y="0.5" width="4" height="65" fill="#0F5C66"/>
+  <line x1="1" y1="66" x2="1439" y2="66" stroke="#D8E0E8" stroke-width="1"/>
+  <text x="26" y="39" class="sans h-title">can-motion-hub · 多轴运动控制主站与跨节点安全联锁架构</text>
+  <text x="1414" y="39" text-anchor="end" class="mono h-meta">STM32G0B1 (FreeRTOS) + STM32G431 (FOC) + STM32F405 (步进) · Classic CAN 500 kbps</text>
+
+  <!-- ===================================================================== -->
+  <!-- LAYER 1: HOST CONTROL & BENCH EVIDENCE LAYER (PC SIDE)                -->
+  <!-- ===================================================================== -->
+  <rect x="28" y="82" width="1368" height="100" rx="3" fill="#F6F8FA" stroke="#CBD5E1"/>
+  <text x="42" y="103" class="sans z-lbl" fill="#0F172A">第 1 层 · 上位机控制与台架取证工具（PC 侧）</text>
+  <text x="1382" y="103" text-anchor="end" class="sans z-meta" fill="#526375">70～80% 压测注流与全量抓包由 PC 侧承担，不占用主站 64 MHz 算力</text>
+
+  <!-- Card 1A: CLI & Auto Bench -->
+  <rect x="42" y="114" width="420" height="56" rx="3" fill="#FFFFFF" stroke="#B6C2CE"/>
+  <text x="252" y="135" class="sans b-title">串口调试与自动化压测 · <tspan class="mono" font-size="12" fill="#0F5C66">bench_estop_cycle.py</tspan></text>
+  <text x="252" y="156" class="sans b-muted">USART1 115200 (PA9/PA10) · 下发运动/急停指令，连测 30 轮闭环复位</text>
+
+  <!-- Card 1B: Logic Analyzer -->
+  <rect x="502" y="114" width="420" height="56" rx="3" fill="#FFFFFF" stroke="#2B5B84" stroke-width="1.2"/>
+  <text x="712" y="135" class="sans b-title-blue">24 MS/s 逻辑分析仪直采 · <tspan class="mono" font-size="12">analyze_estop_csv.py</tspan></text>
+  <text x="712" y="156" class="sans b-muted">同步采 G0B1 PA15 入槽 → G431 PA15 MOE=0 / PB9 全 ISR（待扩 F405 EN）</text>
+
+  <!-- Card 1C: PCAN-USB Bypass -->
+  <rect x="962" y="114" width="420" height="56" rx="3" fill="#FFFFFF" stroke="#0F5C66" stroke-width="1.2"/>
+  <text x="1172" y="135" class="sans b-title-teal">PCAN-USB 旁路负载注入与抓包</text>
+  <text x="1172" y="156" class="sans b-muted">500 kbps · 支路 &lt; 15 cm · 拔除 120 Ω · 注入约 3000 fps 填充帧统计总线健康</text>
+
+  <!-- ===================================================================== -->
+  <!-- LAYER 2: MASTER NODE (master-g0b1/)                                   -->
+  <!-- ===================================================================== -->
+  <rect x="28" y="216" width="1368" height="212" rx="3" fill="#F2F8F9" stroke="#0F5C66" stroke-width="1.4"/>
+  <text x="42" y="238" class="sans z-lbl" fill="#0F5C66">第 2 层 · 多轴主站 · <tspan class="mono">master-g0b1/</tspan></text>
+  <text x="1382" y="238" text-anchor="end" class="mono z-meta" fill="#0F5C66">STM32G0B1CBT6 64 MHz · FreeRTOS + TIM14 时基 · 中间节点拔除 H2 (120 Ω)</text>
+
+  <!-- Task 1: cliTelemetry -->
+  <rect x="42" y="250" width="420" height="86" rx="3" fill="#FFFFFF" stroke="#94A3B8"/>
+  <text x="252" y="272" class="mono b-title">cliTelemetry</text>
+  <text x="252" y="290" class="mono b-muted">osPriorityBelowNormal · 栈 1536 B（实测峰值 40%）</text>
+  <text x="252" y="309" class="sans b-sub">20 ms 串口命令解析与短临界区遥测快照输出</text>
+  <text x="252" y="326" class="sans b-muted">收到 estop 立即直发事件标志唤醒安全任务</text>
+
+  <!-- Task 2: motionCtrlTask -->
+  <rect x="502" y="250" width="420" height="86" rx="3" fill="#FFFFFF" stroke="#0F5C66" stroke-width="1.4"/>
+  <text x="712" y="272" class="mono b-title-teal">motionCtrlTask</text>
+  <text x="712" y="290" class="mono b-muted">osPriorityAboveNormal · 栈 1536 B（实测峰值 34%）</text>
+  <text x="712" y="309" class="sans b-sub">5 ms (200 Hz) vTaskDelayUntil · hub_master 双轴状态机</text>
+  <text x="712" y="326" class="sans b-muted">故障代次 (fault_gen) 隔离旧使能 · 双层看门狗 · 两步解锁</text>
+
+  <!-- Task 3: canSafetyTask -->
+  <rect x="962" y="250" width="420" height="86" rx="3" fill="#FFF7F6" stroke="#B42318" stroke-width="1.5"/>
+  <text x="1172" y="272" class="mono b-title-red">canSafetyTask</text>
+  <text x="1172" y="290" class="mono b-muted" fill="#9A1E15">osPriorityRealtime · 栈 1024 B（实测峰值 25%）</text>
+  <text x="1172" y="309" class="sans b-sub" fill="#7A1811">最高优先级事件抢占：处理 EMCY / 总线异常 / CLI 急停</text>
+  <text x="1172" y="326" class="sans b-muted" fill="#9A1E15">单点锁存首故障、递增代次并驱动 0x000 急停紧急重发</text>
+
+  <!-- Inter-task arrows -->
+  <line x1="462" y1="293" x2="498" y2="293" stroke="#0F5C66" stroke-width="1.8" marker-end="url(#arrTeal)"/>
+  <text x="482" y="284" class="mono sig" fill="#0F5C66" text-anchor="middle">Queue</text>
+
+  <line x1="922" y1="293" x2="958" y2="293" stroke="#B42318" stroke-width="1.8" marker-end="url(#arrRed)"/>
+  <text x="942" y="284" class="mono sig" fill="#B42318" text-anchor="middle">Flags</text>
+
+  <!-- Master BSP row -->
+  <rect x="42" y="354" width="420" height="62" rx="3" fill="#FFFFFF" stroke="#B6C2CE"/>
+  <text x="252" y="378" class="mono b-title">bsp_uart_g0</text>
+  <text x="252" y="398" class="sans b-muted">USART1 (PA9/PA10) · 命令代次过滤，屏蔽解锁前滞留串口旧行</text>
+
+  <rect x="502" y="354" width="880" height="62" rx="3" fill="#FFFFFF" stroke="#0F5C66" stroke-width="1.3"/>
+  <text x="942" y="378" class="mono b-title-teal">bsp_can_g0 / bsp_can_g0_core · FDCAN1 TX Queue (TFQM=1)</text>
+  <text x="942" y="398" class="sans b-muted">PB8(RX)/PB9(TX) + TJA1051T/3 · 专槽预留防低优帧阻塞 0x000 · PRIMASK 临界区绑定代次 · PA15 入槽打点</text>
+
+  <!-- Task <-> BSP vertical links -->
+  <line x1="252" y1="336" x2="252" y2="351" stroke="#475569" stroke-width="1.6" marker-start="url(#arrSlate)" marker-end="url(#arrSlate)"/>
+  <line x1="712" y1="336" x2="712" y2="351" stroke="#0F5C66" stroke-width="1.8" marker-start="url(#arrTeal)" marker-end="url(#arrTeal)"/>
+  <line x1="1172" y1="336" x2="1172" y2="351" stroke="#B42318" stroke-width="1.8" marker-start="url(#arrRed)" marker-end="url(#arrRed)"/>
+
+  <!-- ===================================================================== -->
+  <!-- LAYER 3: SHARED CAN BUS & PROTOCOL (common/can_proto/)                -->
+  <!-- ===================================================================== -->
+  <rect x="28" y="458" width="1368" height="98" rx="3" fill="#EAF3F4" stroke="#0F5C66" stroke-width="1.8"/>
+  <text x="42" y="480" class="sans z-lbl" fill="#0F5C66">第 3 层 · 共享总线与协议层 · Classic CAN 500 kbps + <tspan class="mono">common/can_proto/</tspan></text>
+  <text x="1382" y="480" text-anchor="end" class="mono z-meta" fill="#0F5C66">双仓逐字节同步 · 断电整线净阻 63.2 Ω（双端 120 Ω 在位）· 轻量 6 态状态机</text>
+
+  <!-- Protocol Block A: Safety / EMCY -->
+  <rect x="42" y="492" width="420" height="52" rx="3" fill="#FFF7F6" stroke="#B42318" stroke-width="1.3"/>
+  <text x="252" y="513" class="sans b-title-red">最高仲裁优先级：急停与故障抢占</text>
+  <text x="252" y="533" class="mono b-sub" fill="#7A1811">0x000 急停广播 (功能级停机，非 SIL/PL STO) · 0x081 / 0x082 EMCY</text>
+
+  <!-- Protocol Block B: Control / Mgmt / Heartbeat -->
+  <rect x="482" y="492" width="460" height="52" rx="3" fill="#FFFFFF" stroke="#0F5C66" stroke-width="1.3"/>
+  <text x="712" y="513" class="sans b-title-teal">周期控制、管理与主站保活</text>
+  <text x="712" y="533" class="mono b-sub">0x401 (200 Hz) · 0x202 (100 Hz) · 0x301/302 管理 · 0x700 (10 Hz)</text>
+
+  <!-- Protocol Block C: TPDO Feedback -->
+  <rect x="962" y="492" width="420" height="52" rx="3" fill="#FFFFFF" stroke="#2B5B84" stroke-width="1.3"/>
+  <text x="1172" y="513" class="sans b-title-blue">周期实时状态反馈（TPDO）</text>
+  <text x="1172" y="533" class="mono b-sub">0x181 G431 (200 Hz，已实跑 390,297 帧) · 0x182 F405 (100 Hz)</text>
+
+  <!-- ===================================================================== -->
+  <!-- LAYER 4: HETEROGENEOUS ACTUATOR SLAVES                                -->
+  <!-- ===================================================================== -->
+
+  <!-- Left Slave: foc-joint-servo (VERIFIED) -->
+  <rect x="28" y="592" width="668" height="252" rx="3" fill="#F8FAFC" stroke="#0F5C66" stroke-width="1.4"/>
+  <text x="42" y="614" class="sans z-lbl" fill="#0F5C66">从站 1 · <tspan class="mono">foc-joint-servo</tspan>（STM32G431CBU6 · 左端 R15 120 Ω）</text>
+  <rect x="578" y="599" width="104" height="21" rx="3" fill="#0F5C66"/>
+  <text x="630" y="613" class="sans badge-txt" fill="#FFFFFF">已双板实测</text>
+
+  <!-- G431 Sub-box 1: Control Loop -->
+  <rect x="42" y="630" width="312" height="88" rx="3" fill="#FFFFFF" stroke="#0F5C66" stroke-width="1.2"/>
+  <text x="198" y="652" class="sans b-title-teal">20 kHz FOC 快环 + 1 kHz 慢环</text>
+  <text x="198" y="672" class="mono b-sub">CCMRAM 执行 · TRGO2→CCR 14.51 µs</text>
+  <text x="198" y="690" class="sans b-muted">双 ADC 同步采样 · KTH7823 (SPI + ABZ)</text>
+  <text x="198" y="707" class="mono b-muted">PB9 全 ISR 884,757 拍 max 28.00 µs (&lt; 50 µs)</text>
+
+  <!-- G431 Sub-box 2: CAN & MOE=0 Break -->
+  <rect x="370" y="630" width="312" height="88" rx="3" fill="#FFF7F6" stroke="#B42318" stroke-width="1.3"/>
+  <text x="526" y="652" class="sans b-title-red">经典 CAN 接收与硬件封波链路</text>
+  <text x="526" y="672" class="mono b-sub">SIT1050T + FDCAN1 TX Queue (85.0% 采样点)</text>
+  <text x="526" y="690" class="mono b-muted" fill="#9A1E15">0x000 专槽接收 → TIM1 MOE=0 立即封波</text>
+  <text x="526" y="707" class="sans b-muted">两层超时 / 拔线锁 0x0C · COMP1+DAC3 硬件过流</text>
+
+  <!-- G431 Evidence Strip -->
+  <rect x="42" y="732" width="640" height="98" rx="3" fill="#FFFFFF" stroke="#CBD5E1"/>
+  <rect x="42" y="732" width="4" height="98" rx="1" fill="#0F5C66"/>
+  <text x="56" y="753" class="sans b-left-title">双板高负载实测验收（2026-12-19～21 · 24 V 裸轴空载 · G0B1 ↔ G431）</text>
+  <text x="56" y="775" class="sans b-left">• 75～80% 负载 30/30 轮急停：<tspan class="mono" font-weight="700" fill="#9A1E15">min 149.3 / P50 237.9 / P95 378.9 / max 383.7 µs</tspan>（≤ 1.0 ms 上界口径）</text>
+  <text x="56" y="796" class="sans b-left">• 稳态 390,297 帧 0 错帧 0 溢出；fault=7 触发跨板联锁；主站断电冷重启约 6 ms 同步锁存</text>
+  <text x="56" y="817" class="sans b-left">• 20 轮往返最大稳态误差 0.008 rad（自身编码器）；高频切换滚码跳号 gap +28（无错帧、无拒复）</text>
+
+  <!-- Right Slave: slave-f405/ (HOST TESTED, BENCH PENDING) -->
+  <rect x="728" y="592" width="668" height="252" rx="3" fill="#F8FAFC" stroke="#64748B" stroke-width="1.4" stroke-dasharray="6 4"/>
+  <text x="742" y="614" class="sans z-lbl" fill="#334155">从站 2 · <tspan class="mono">slave-f405/</tspan>（STM32F405RGT6 · 右端 H7 120 Ω）</text>
+  <rect x="1220" y="599" width="162" height="21" rx="3" fill="#E2E8F0" stroke="#94A3B8"/>
+  <text x="1301" y="613" class="sans badge-txt" fill="#334155">单测就绪 · 实板待测</text>
+
+  <!-- F405 Sub-box 1: Stepper App -->
+  <rect x="742" y="630" width="312" height="88" rx="3" fill="#FFFFFF" stroke="#64748B" stroke-dasharray="4 3"/>
+  <text x="898" y="652" class="sans b-title">闭环步进与安全状态机</text>
+  <text x="898" y="672" class="mono b-sub">slave_app / slave_stepper / stepper_motion</text>
+  <text x="898" y="690" class="sans b-muted">10 ms 闭环（8 细分 1600 step/rev · 240 mm）</text>
+  <text x="898" y="707" class="sans b-muted">光电回零 + 丢步 / 反转 / 堵转三路监测</text>
+
+  <!-- F405 Sub-box 2: IRQ Priority & EN Cutoff -->
+  <rect x="1070" y="630" width="312" height="88" rx="3" fill="#FFF7F6" stroke="#B42318" stroke-width="1.2" stroke-dasharray="4 3"/>
+  <text x="1226" y="652" class="sans b-title-red">中断分级与 EN 切力矩链路</text>
+  <text x="1226" y="672" class="mono b-sub">CAN1_RX0 (0) &gt; SCE / EXTI (1) &gt; TIM5 (2)</text>
+  <text x="1226" y="690" class="mono b-muted" fill="#9A1E15">PB2 控 TMC2209 EN 切力矩 · TIM1 接 MT6701</text>
+  <text x="1226" y="707" class="sans b-muted">PB12 光电回零 / PB13 硬限位 · 板载隔离 CAN</text>
+
+  <!-- F405 Boundary Strip -->
+  <rect x="742" y="732" width="640" height="98" rx="3" fill="#FFFFFF" stroke="#CBD5E1"/>
+  <rect x="742" y="732" width="4" height="98" rx="1" fill="#64748B"/>
+  <text x="756" y="753" class="sans b-left-title" fill="#334155">当前验证状态与未验证边界（尚未三板通电联调）</text>
+  <text x="756" y="775" class="sans b-left">• 离线检查：9 套主机 C 测试、13 项生成区回归、16 头文件与 Cppcheck 23 编译单元全通过</text>
+  <text x="756" y="796" class="sans b-left">• 断电实测：当前未插电仅作右端 120 Ω 端接，CN10-1 (MESS_GND) 对功率地实测 OL</text>
+  <text x="756" y="817" class="sans b-left">• 待实板：B0505S ≤ 5.25 V 与四级测地、三板双轴 100～1000 轮急停及限能夹具受控 Bus-Off</text>
+
+  <!-- ===================================================================== -->
+  <!-- INTER-LAYER ROUTING (CLEAN ORTHOGONAL TRACKS, ZERO OVERLAP)           -->
+  <!-- ===================================================================== -->
+
+  <!-- L1 <-> L2: USART1 CLI -->
+  <line x1="252" y1="184" x2="252" y2="213" stroke="#475569" stroke-width="1.8" marker-start="url(#arrSlate)" marker-end="url(#arrSlate)"/>
+  <text x="262" y="203" class="mono sig" fill="#475569">USART1 115200</text>
+
+  <!-- L2 -> L1: Logic Analyzer Probe (PA15) -->
+  <line x1="712" y1="216" x2="712" y2="185" stroke="#2B5B84" stroke-width="1.6" stroke-dasharray="4 3" marker-end="url(#arrBlue)"/>
+  <text x="722" y="203" class="sans sig" fill="#2B5B84">PA15 入槽打点 + 从站封波直采</text>
+
+  <!-- L1 -> L3: PCAN-USB Bypass (dedicated outer-right track x=1418) -->
+  <path d="M 1382 142 L 1418 142 L 1418 507 L 1399 507" fill="none" stroke="#0F5C66" stroke-width="1.8" marker-start="url(#arrTeal)" marker-end="url(#arrTeal)"/>
+  <rect x="1408" y="294" width="20" height="126" rx="2" fill="#FFFFFF"/>
+  <text x="1418" y="357" class="mono sig" fill="#0F5C66" text-anchor="middle" transform="rotate(90 1418 357)">PCAN 旁路注入</text>
+
+  <!-- L2 <-> L3: Master FDCAN1 to Bus -->
+  <line x1="712" y1="431" x2="712" y2="455" stroke="#0F5C66" stroke-width="2" marker-start="url(#arrTeal)" marker-end="url(#arrTeal)"/>
+  <text x="722" y="447" class="mono sig" fill="#0F5C66">控制 / 心跳 / 反馈</text>
+
+  <line x1="1172" y1="431" x2="1172" y2="455" stroke="#B42318" stroke-width="2" marker-start="url(#arrRed)" marker-end="url(#arrRed)"/>
+  <text x="1182" y="447" class="mono sig" fill="#B42318">0x000 急停 / EMCY</text>
+
+  <!-- L3 <-> L4 Left: Bus to G431 (verified solid tracks) -->
+  <line x1="212" y1="556" x2="212" y2="589" stroke="#0F5C66" stroke-width="2" marker-end="url(#arrTeal)"/>
+  <text x="204" y="578" class="mono sig" fill="#0F5C66" text-anchor="end">0x401 / 0x301 / 0x700</text>
+
+  <line x1="392" y1="556" x2="392" y2="589" stroke="#B42318" stroke-width="2" marker-end="url(#arrRed)"/>
+  <text x="384" y="578" class="mono sig" fill="#B42318" text-anchor="end">0x000 急停</text>
+
+  <line x1="554" y1="592" x2="554" y2="559" stroke="#2B5B84" stroke-width="2" marker-end="url(#arrBlue)"/>
+  <text x="564" y="578" class="mono sig" fill="#2B5B84">0x181 / 0x081</text>
+
+  <!-- L3 <-> L4 Right: Bus to F405 (pending dashed tracks) -->
+  <line x1="912" y1="556" x2="912" y2="589" stroke="#0F5C66" stroke-width="1.8" stroke-dasharray="5 3" marker-end="url(#arrTeal)"/>
+  <text x="904" y="578" class="mono sig" fill="#0F5C66" text-anchor="end">0x202 / 0x302 / 0x700</text>
+
+  <line x1="1092" y1="556" x2="1092" y2="589" stroke="#B42318" stroke-width="1.8" stroke-dasharray="5 3" marker-end="url(#arrRed)"/>
+  <text x="1084" y="578" class="mono sig" fill="#B42318" text-anchor="end">0x000 急停</text>
+
+  <line x1="1254" y1="592" x2="1254" y2="559" stroke="#2B5B84" stroke-width="1.8" stroke-dasharray="5 3" marker-end="url(#arrBlue)"/>
+  <text x="1264" y="578" class="mono sig" fill="#2B5B84">0x182 / 0x082</text>
+
+  <!-- ===================================================================== -->
+  <!-- FOOTER LEGEND BAR                                                     -->
+  <!-- ===================================================================== -->
+  <line x1="28" y1="858" x2="1396" y2="858" stroke="#D8E0E8" stroke-width="1"/>
+
+  <line x1="30" y1="877" x2="56" y2="877" stroke="#0F5C66" stroke-width="2.2"/>
+  <text x="64" y="881" class="sans leg">周期控制与协议主链</text>
+
+  <line x1="210" y1="877" x2="236" y2="877" stroke="#2B5B84" stroke-width="2.2"/>
+  <text x="244" y="881" class="sans leg">状态反馈与硬件直采</text>
+
+  <line x1="392" y1="877" x2="418" y2="877" stroke="#B42318" stroke-width="2.2"/>
+  <text x="426" y="881" class="sans leg">急停广播与故障抢占</text>
+
+  <line x1="574" y1="877" x2="600" y2="877" stroke="#64748B" stroke-width="2" stroke-dasharray="5 3"/>
+  <text x="608" y="881" class="sans leg">代码单测就绪、待三板通电实测</text>
+
+  <text x="1396" y="881" text-anchor="end" class="mono leg" fill="#526375">目录归属：common/can_proto/ · master-g0b1/ · slave-f405/ · tools/</text>
+</svg>
