@@ -167,7 +167,7 @@
   <text x="56" y="753" class="sans b-left-title">三板高负载 100 轮实测验收（2026-12-23 · 24 V 裸轴空载）</text>
   <text x="56" y="775" class="sans b-left">• 75～80% 负载 100/100 轮急停：<tspan class="mono" font-weight="700" fill="#9A1E15">min 135.4 / P50 249.8 / P95 370.1 / max 400.2 µs</tspan>（≤ 1 ms）</text>
   <text x="56" y="796" class="sans b-left">• 全程 TEC/REC/LEC/RF0L/drop/gap 全为 0；断电离线跨板锁存 F405；冷重启 6 ms 同步锁存</text>
-  <text x="56" y="817" class="sans b-left">• PB9 连续采 3,994,415 拍 max 28.08 µs (0 overrun)；20 轮位置往返最大误差 0.008 rad</text>
+  <text x="56" y="817" class="sans b-left">• PB9 连续采 3,994,415 拍 max 28.08 µs (0 overrun)；20 轮位置往返误差 ≤ 0.010 rad</text>
 
   <!-- Right Slave: slave-f405/ (VERIFIED) -->
   <rect x="728" y="592" width="668" height="252" rx="3" fill="#F8FAFC" stroke="#0F5C66" stroke-width="1.4"/>
