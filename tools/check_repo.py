@@ -234,7 +234,7 @@ def check_headers(files):
     print(f'[PASS] C99/C11 self-contained headers ({len(headers)} headers)', flush=True)
 
 
-def cppcheck(files):
+def cppcheck(files, prefixes=None):
     exe = shutil.which('cppcheck')
     if not exe:
         raise RuntimeError('cppcheck is required')
@@ -252,7 +252,9 @@ def cppcheck(files):
         F4_BSP + 'bsp_can_f4_core.c',
         PROTO + 'motion_can_proto.c',
     }
-    if not required.issubset(sources):
+    if prefixes:
+        required = {name for name in required if name.startswith(prefixes)}
+    if not sources or not required.issubset(sources):
         raise RuntimeError('missing portable sources in analysis set')
     subprocess.run([exe, '--version'], check=True)
     subprocess.run([exe, '--std=c11', '--error-exitcode=1', '--enable=warning,performance,portability',
@@ -425,12 +427,25 @@ def main():
     if len(sys.argv) == 5 and sys.argv[1] == '--keil':
         audit_link(sys.argv[2], int(sys.argv[3]), int(sys.argv[4]))
         return 0
+    modules = {
+        'master': (APP, BSP, PROTO),
+        'slave': (F4_APP, F4_BSP, PROTO),
+        'can': (PROTO, BSP + 'bsp_can_', F4_BSP + 'bsp_can_'),
+    }
+    prefixes = None
+    if len(sys.argv) > 1:
+        if len(sys.argv) != 3 or sys.argv[1] != '--module' or sys.argv[2] not in modules:
+            raise ValueError('expected --module master|slave|can or --keil BOARD FLASH RAM')
+        prefixes = modules[sys.argv[2]]
     errors = []
     files = paths('ls-files', '-z', '--cached', '--others', '--exclude-standard')
     staged = paths('diff', '--cached', '--name-only', '-z')
-    check_cube(files, staged, errors)
-    # The local build entry point may be excluded from the index.
-    files.add('tools/build_keil.ps1')
+    if prefixes:
+        files = {name for name in files if name.startswith(prefixes)}
+    else:
+        check_cube(files, staged, errors)
+        # The local build entry point may be excluded from the index.
+        files.add('tools/build_keil.ps1')
     rules = ROOT / '.local_leak_patterns.txt'
     private = [s.strip().casefold() for s in rules.read_text(encoding='utf-8-sig').splitlines()
                if s.strip() and not s.lstrip().startswith('#')] if rules.exists() else []
@@ -451,9 +466,12 @@ def main():
     if errors:
         print('\n'.join(errors), file=sys.stderr)
         return 1
-    print('[PASS] layers, hygiene, CubeMX protected regions and vendor files', flush=True)
+    if prefixes:
+        print(f'[PARTIAL] {sys.argv[2]}: module layers and text checks only; no CubeMX audit', flush=True)
+    else:
+        print('[PASS] layers, hygiene, CubeMX protected regions and vendor files', flush=True)
     check_headers(files)
-    cppcheck(files)
+    cppcheck(files, prefixes)
     return 0
 
 

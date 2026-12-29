@@ -56,6 +56,12 @@ can-motion-hub/
 └── tools/              # 仓库分层/卫生检查、双轴急停循环压测与延迟统计脚本
 ```
 
+## 主机验证
+
+在仓库根目录运行 `powershell -NoProfile -ExecutionPolicy Bypass -File tests/run_tests.ps1` 执行完整主机回归。
+
+日常调试可在 `tests/run_tests.ps1` 后加参数：`-List` 查看分组，`-Suite test_stepper_motion` 只跑指定套件（多个名称用英文逗号连接），`-Module slave` 跑模块测试与对应静态检查（master / slave / can）。只检查模块可用 `python -B tools/check_repo.py --module slave`。局部结果标记为 `PARTIAL`，分组不自动推断全部依赖。涉及安全联锁、共享协议、跨模块接口、影响范围不明或交付前，运行无参数完整主机回归；目标编译和实机验收另计。
+
 ## 协议与安全边界
 
 - 11-bit CAN ID 参照 CANopen 习惯分配（`0x000` 急停广播、`0x08x` EMCY、`0x18x` TPDO 反馈、`0x20x` / `0x211` 控制与预留力矩帧、`0x30x` 控制管理、`0x40x` 位置控制、`0x700` 主站心跳），运行轻量级二进制状态机，不运行完整 CiA 301/402 协议栈。详见 [can_bus_protocol_v1.md](docs/can_bus_protocol_v1.md)。

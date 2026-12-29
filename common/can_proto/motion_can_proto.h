@@ -244,98 +244,299 @@ typedef struct
     bool fault_condition_present;     /* 外部物理故障源是否仍未消除 */
 } MotionCan_StateMachine_t;
 
-/* 故障码合法性与严重等级查询 */
+/**
+ * @brief  判断原始字节值是否为协议已定义的合法统一故障码
+ * @param  raw_fault_code  待校验的 8 位原始故障码
+ * @return true 表示属于已定义故障码（含 MOTION_CAN_FAULT_NONE）；false 表示未定义码值
+ */
 bool MotionCan_IsValidFaultCode(uint8_t raw_fault_code);
+
+/**
+ * @brief  查询统一故障码对应的严重等级（未知故障码按保守安全策略返回致命锁存）
+ * @param  fault_code  统一故障码枚举
+ * @return MOTION_CAN_SEV_NONE / MOTION_CAN_SEV_WARN / MOTION_CAN_SEV_FATAL_LATCH
+ */
 MotionCan_Severity_t MotionCan_GetFaultSeverity(MotionCan_FaultCode_t fault_code);
 
-/* 0x000 全网急停广播编解码 */
+/**
+ * @brief  编码 0x000 全网急停/安全封波广播帧（固定 DLC=2，其余字节清零）
+ * @param  frame     待编码急停帧结构体只读指针（src_node 须 <= MOTION_CAN_NODE_MAX）
+ * @param  out_data  输出 8 字节 CAN 数据缓冲区
+ * @param  out_dlc   输出有效载荷长度指针，单位：B（成功时写 2）
+ * @return MOTION_CAN_OK 表示成功；否则返回空指针或越界错误码
+ */
 MotionCan_Status_t MotionCan_EncodeEstop(const MotionCan_EstopFrame_t *frame,
                                          uint8_t out_data[8],
                                          uint8_t *out_dlc);
+
+/**
+ * @brief  解码 0x000 全网急停/安全封波广播帧并校验 DLC 与命令/源节点合法性
+ * @param  data       输入 CAN 原始字节数组只读指针
+ * @param  dlc        输入有效载荷长度，单位：B（须严格等于 2）
+ * @param  out_frame  输出解码后的急停帧结构体指针
+ * @return MOTION_CAN_OK 表示成功；否则返回空指针、DLC 非法或字段越界错误码
+ */
 MotionCan_Status_t MotionCan_DecodeEstop(const uint8_t *data,
                                          uint8_t dlc,
                                          MotionCan_EstopFrame_t *out_frame);
 
-/* 0x081 / 0x082 EMCY 故障帧编解码 */
+/**
+ * @brief  编码 0x081/0x082 EMCY 故障抢占帧（固定 DLC=4，强校验严重等级与故障码一致）
+ * @param  frame     待编码 EMCY 帧结构体只读指针（禁止 fault_code == NONE）
+ * @param  out_data  输出 8 字节 CAN 数据缓冲区
+ * @param  out_dlc   输出有效载荷长度指针，单位：B（成功时写 4）
+ * @return MOTION_CAN_OK 表示成功；否则返回空指针或越界错误码
+ */
 MotionCan_Status_t MotionCan_EncodeEmcy(const MotionCan_EmcyFrame_t *frame,
                                         uint8_t out_data[8],
                                         uint8_t *out_dlc);
+
+/**
+ * @brief  解码 0x081/0x082 EMCY 故障抢占帧并核对故障码与严重等级一致性
+ * @param  data       输入 CAN 原始字节数组只读指针
+ * @param  dlc        输入有效载荷长度，单位：B（须严格等于 4）
+ * @param  out_frame  输出解码后的 EMCY 帧结构体指针
+ * @return MOTION_CAN_OK 表示成功；否则返回空指针、DLC 非法或字段越界错误码
+ */
 MotionCan_Status_t MotionCan_DecodeEmcy(const uint8_t *data,
                                         uint8_t dlc,
                                         MotionCan_EmcyFrame_t *out_frame);
 
-/* 0x201 FOC MIT 64-bit 紧凑打包/解包 */
+/**
+ * @brief  将 0x201 FOC MIT 浮点控制量经范围校验后按大端紧凑量化打包为 8 字节（DLC=8）
+ * @param  frame     待编码 MIT 控制帧（p[rad]/v[rad/s]/kp/kd/iq_ff[A] 均须有限且在协议界内）
+ * @param  out_data  输出 8 字节 CAN 数据缓冲区
+ * @param  out_dlc   输出有效载荷长度指针，单位：B（成功时写 8）
+ * @return MOTION_CAN_OK 表示成功；任一物理量越界或非有限时返回 MOTION_CAN_ERR_OUT_OF_RANGE
+ */
 MotionCan_Status_t MotionCan_EncodeMitCmd(const MotionCan_MitCmdFrame_t *frame,
                                           uint8_t out_data[8],
                                           uint8_t *out_dlc);
+
+/**
+ * @brief  将 0x201 FOC MIT 8 字节紧凑位流反量化解码为单精度浮点控制量
+ * @param  data       输入 8 字节 CAN 原始字节数组只读指针
+ * @param  dlc        输入有效载荷长度，单位：B（须严格等于 8）
+ * @param  out_frame  输出解码后的 MIT 控制帧结构体指针（rad、rad/s、A）
+ * @return MOTION_CAN_OK 表示成功；否则返回空指针或 DLC 非法错误码
+ */
 MotionCan_Status_t MotionCan_DecodeMitCmd(const uint8_t *data,
                                           uint8_t dlc,
                                           MotionCan_MitCmdFrame_t *out_frame);
 
-/* 0x401 固定八字节，校验失败时保留调用方原输出。 */
+/**
+ * @brief  编码 0x401 FOC 单位置控制帧（固定 DLC=8，自动填充版本字，失败不改调用方输出）
+ * @param  frame     待编码位置控制帧（|target_pos_mrad| <= 1e6 mrad，限速 0 或 [10, 20944] 0.01 rad/s）
+ * @param  out_data  输出 8 字节 CAN 数据缓冲区
+ * @param  out_dlc   输出有效载荷长度指针，单位：B（成功时写 8）
+ * @return MOTION_CAN_OK 表示成功；否则返回空指针或范围越界错误码
+ */
 MotionCan_Status_t MotionCan_EncodePosCmd(const MotionCan_PosCmdFrame_t *frame,
                                          uint8_t out_data[8], uint8_t *out_dlc);
+
+/**
+ * @brief  解码 0x401 FOC 单位置控制帧并校验版本字与位置/限速边界（失败保留原输出）
+ * @param  data       输入 8 字节 CAN 原始字节数组只读指针
+ * @param  dlc        输入有效载荷长度，单位：B（须严格等于 8）
+ * @param  out_frame  输出解码后的位置控制帧结构体指针
+ * @return MOTION_CAN_OK 表示成功；否则返回空指针、DLC 非法或版本/范围越界错误码
+ */
 MotionCan_Status_t MotionCan_DecodePosCmd(const uint8_t *data, uint8_t dlc,
                                          MotionCan_PosCmdFrame_t *out_frame);
 
-/* 反馈量已换算成协议单位，先饱和再四舍五入，非数值回退到零。 */
+/**
+ * @brief  将已换算为协议单位的浮点反馈值先饱和到 int16_t 范围再四舍五入（NaN 回退为 0）
+ * @param  value  已换算成协议定标单位的浮点值（如 mrad、0.01 rad/s、mA）
+ * @return 饱和四舍五入后的有符号 16 位整数
+ */
 int16_t MotionCan_SaturateI16(float value);
 
-/* 0x181 FOC TPDO1 实时反馈编解码 */
+/**
+ * @brief  编码 0x181 FOC TPDO1 实时反馈帧（固定 DLC=8，小端序位置/转速/电流）
+ * @param  frame     待编码 FOC 反馈帧只读指针（seq <= 15，state/fault_code 须合法）
+ * @param  out_data  输出 8 字节 CAN 数据缓冲区
+ * @param  out_dlc   输出有效载荷长度指针，单位：B（成功时写 8）
+ * @return MOTION_CAN_OK 表示成功；否则返回空指针或越界错误码
+ */
 MotionCan_Status_t MotionCan_EncodeFocFeedback(const MotionCan_FocFeedbackFrame_t *frame,
                                                uint8_t out_data[8],
                                                uint8_t *out_dlc);
+
+/**
+ * @brief  解码 0x181 FOC TPDO1 实时反馈帧并校验状态枚举与故障码合法性
+ * @param  data       输入 8 字节 CAN 原始字节数组只读指针
+ * @param  dlc        输入有效载荷长度，单位：B（须严格等于 8）
+ * @param  out_frame  输出解码后的 FOC 反馈帧结构体指针
+ * @return MOTION_CAN_OK 表示成功；否则返回空指针、DLC 非法或字段越界错误码
+ */
 MotionCan_Status_t MotionCan_DecodeFocFeedback(const uint8_t *data,
                                                uint8_t dlc,
                                                MotionCan_FocFeedbackFrame_t *out_frame);
 
-/* 0x202 步进 RPDO1 实时控制编解码 */
+/**
+ * @brief  编码 0x202 步进 RPDO1 实时控制帧（固定 DLC=8，校验模式、标志位与步进频率范围）
+ * @param  frame     待编码步进控制帧只读指针（目标单位 0.01 mm，频率 Hz）
+ * @param  out_data  输出 8 字节 CAN 数据缓冲区
+ * @param  out_dlc   输出有效载荷长度指针，单位：B（成功时写 8）
+ * @return MOTION_CAN_OK 表示成功；否则返回空指针或越界错误码
+ */
 MotionCan_Status_t MotionCan_EncodeStepperCmd(const MotionCan_StepperCmdFrame_t *frame,
                                               uint8_t out_data[8],
                                               uint8_t *out_dlc);
+
+/**
+ * @brief  解码 0x202 步进 RPDO1 实时控制帧并校验模式、标志掩码与频率边界
+ * @param  data       输入 8 字节 CAN 原始字节数组只读指针
+ * @param  dlc        输入有效载荷长度，单位：B（须严格等于 8）
+ * @param  out_frame  输出解码后的步进控制帧结构体指针
+ * @return MOTION_CAN_OK 表示成功；否则返回空指针、DLC 非法或字段越界错误码
+ */
 MotionCan_Status_t MotionCan_DecodeStepperCmd(const uint8_t *data,
                                               uint8_t dlc,
                                               MotionCan_StepperCmdFrame_t *out_frame);
 
-/* 0x182 步进 TPDO1 实时反馈编解码 */
+/**
+ * @brief  编码 0x182 步进 TPDO1 实时反馈帧（固定 DLC=8，校验滚码、状态、故障码与 IO 位掩码）
+ * @param  frame     待编码步进反馈帧只读指针（位置 0.01 mm，偏差 step）
+ * @param  out_data  输出 8 字节 CAN 数据缓冲区
+ * @param  out_dlc   输出有效载荷长度指针，单位：B（成功时写 8）
+ * @return MOTION_CAN_OK 表示成功；否则返回空指针或越界错误码
+ */
 MotionCan_Status_t MotionCan_EncodeStepperFeedback(const MotionCan_StepperFeedbackFrame_t *frame,
                                                    uint8_t out_data[8],
                                                    uint8_t *out_dlc);
+
+/**
+ * @brief  解码 0x182 步进 TPDO1 实时反馈帧并校验状态、故障码与 IO 标志掩码
+ * @param  data       输入 8 字节 CAN 原始字节数组只读指针
+ * @param  dlc        输入有效载荷长度，单位：B（须严格等于 8）
+ * @param  out_frame  输出解码后的步进反馈帧结构体指针
+ * @return MOTION_CAN_OK 表示成功；否则返回空指针、DLC 非法或字段越界错误码
+ */
 MotionCan_Status_t MotionCan_DecodeStepperFeedback(const uint8_t *data,
                                                    uint8_t dlc,
                                                    MotionCan_StepperFeedbackFrame_t *out_frame);
 
-/* 0x301 / 0x302 精简 CiA 402 控制帧编解码 */
+/**
+ * @brief  编码 0x301/0x302 精简 CiA 402 控制管理帧（固定 DLC=8，末两保留字节置 0）
+ * @param  frame     待编码控制管理帧只读指针（ctrl_cmd 须在 ENABLE..SET_MODE 之间）
+ * @param  out_data  输出 8 字节 CAN 数据缓冲区
+ * @param  out_dlc   输出有效载荷长度指针，单位：B（成功时写 8）
+ * @return MOTION_CAN_OK 表示成功；否则返回空指针或命令越界错误码
+ */
 MotionCan_Status_t MotionCan_EncodeCtrl(const MotionCan_CtrlFrame_t *frame,
                                         uint8_t out_data[8],
                                         uint8_t *out_dlc);
+
+/**
+ * @brief  解码 0x301/0x302 精简 CiA 402 控制管理帧并校验控制命令范围
+ * @param  data       输入 8 字节 CAN 原始字节数组只读指针
+ * @param  dlc        输入有效载荷长度，单位：B（须严格等于 8）
+ * @param  out_frame  输出解码后的控制管理帧结构体指针
+ * @return MOTION_CAN_OK 表示成功；否则返回空指针、DLC 非法或命令越界错误码
+ */
 MotionCan_Status_t MotionCan_DecodeCtrl(const uint8_t *data,
                                         uint8_t dlc,
                                         MotionCan_CtrlFrame_t *out_frame);
 
-/* 0x700 主站 Heartbeat 帧编解码 */
+/**
+ * @brief  编码 0x700 主站 Heartbeat 保活帧（固定 DLC=2，其余字节清零）
+ * @param  frame     待编码心跳帧只读指针（master_state 须为合法状态枚举）
+ * @param  out_data  输出 8 字节 CAN 数据缓冲区
+ * @param  out_dlc   输出有效载荷长度指针，单位：B（成功时写 2）
+ * @return MOTION_CAN_OK 表示成功；否则返回空指针或状态越界错误码
+ */
 MotionCan_Status_t MotionCan_EncodeHeartbeat(const MotionCan_HeartbeatFrame_t *frame,
                                              uint8_t out_data[8],
                                              uint8_t *out_dlc);
+
+/**
+ * @brief  解码 0x700 主站 Heartbeat 保活帧并校验主站状态合法性
+ * @param  data       输入 CAN 原始字节数组只读指针
+ * @param  dlc        输入有效载荷长度，单位：B（须严格等于 2）
+ * @param  out_frame  输出解码后的心跳帧结构体指针
+ * @return MOTION_CAN_OK 表示成功；否则返回空指针、DLC 非法或状态越界错误码
+ */
 MotionCan_Status_t MotionCan_DecodeHeartbeat(const uint8_t *data,
                                              uint8_t dlc,
                                              MotionCan_HeartbeatFrame_t *out_frame);
 
-/* 精简 CiA 402 状态机接口 */
+/**
+ * @brief  初始化精简 CiA 402 状态机至 MOTION_CAN_STATE_INIT 并清零活动/首因故障码
+ * @param  sm  状态机实例指针（NULL 时直接忽略）
+ */
 void MotionCan_SmInit(MotionCan_StateMachine_t *sm);
+
+/**
+ * @brief  通知状态机上电自检/校准完成，将状态从 INIT 跃迁至安全封波 IDLE
+ * @param  sm  状态机实例指针
+ * @return MOTION_CAN_OK 表示跃迁成功；非 INIT 态返回 MOTION_CAN_ERR_INVALID_TRANSITION
+ */
 MotionCan_Status_t MotionCan_SmOnInitComplete(MotionCan_StateMachine_t *sm);
+
+/**
+ * @brief  向状态机注入故障事件：告警级保持原态，致命级单向锁存 FAULT_LATCHED 并保留首个根因故障
+ * @param  sm          状态机实例指针
+ * @param  fault_code  触发的统一故障码（禁止 MOTION_CAN_FAULT_NONE 或未定义码）
+ * @return MOTION_CAN_OK 表示处理完成；否则返回空指针或越界错误码
+ */
 MotionCan_Status_t MotionCan_SmOnFault(MotionCan_StateMachine_t *sm,
                                        MotionCan_FaultCode_t fault_code);
+
+/**
+ * @brief  刷新外部物理故障源是否仍存在的标志（绝不自动解除 FAULT_LATCHED，须显式复位）
+ * @param  sm          状态机实例指针（NULL 时直接忽略）
+ * @param  is_present  true 表示物理故障源仍在；false 表示已消除可受理 FAULT_RESET
+ */
 void MotionCan_SmSetFaultConditionPresent(MotionCan_StateMachine_t *sm,
                                           bool is_present);
+
+/**
+ * @brief  处理 0x000 急停广播事件（LATCH 转故障锁存；SAFE_DISABLE 运行态退回 IDLE 且不解除既有锁存）
+ * @param  sm         状态机实例指针
+ * @param  estop_cmd  急停广播命令（MOTION_CAN_ESTOP_LATCH / MOTION_CAN_ESTOP_SAFE_DISABLE）
+ * @return MOTION_CAN_OK 表示处理成功；否则返回空指针或命令越界错误码
+ */
 MotionCan_Status_t MotionCan_SmOnEstop(MotionCan_StateMachine_t *sm,
                                        MotionCan_EstopCmd_t estop_cmd);
+
+/**
+ * @brief  处理精简 CiA 402 控制命令并校验合法跃迁（含故障复位物理源消除门禁与 IDLE 切子模式约束）
+ * @param  sm        状态机实例指针
+ * @param  cmd       控制命令枚举（ENABLE / DISABLE / QUICK_STOP / FAULT_RESET / HOMING / SET_MODE）
+ * @param  sub_mode  仅 MOTION_CAN_CTRL_SET_MODE 时写入的子模式编码
+ * @return MOTION_CAN_OK 表示跃迁合法；否则返回空指针、非法跃迁或命令越界错误码
+ */
 MotionCan_Status_t MotionCan_SmOnCtrlCmd(MotionCan_StateMachine_t *sm,
                                          MotionCan_CtrlCmd_t cmd,
                                          uint8_t sub_mode);
+
+/**
+ * @brief  通知状态机回零/电角度对齐完成，将状态从 HOMING 退回安全封波 IDLE
+ * @param  sm  状态机实例指针
+ * @return MOTION_CAN_OK 表示跃迁成功；非 HOMING 态返回 MOTION_CAN_ERR_INVALID_TRANSITION
+ */
 MotionCan_Status_t MotionCan_SmOnHomingDone(MotionCan_StateMachine_t *sm);
+
+/**
+ * @brief  通知状态机受控快停已停稳，将状态从 QUICK_STOP 退回安全封波 IDLE
+ * @param  sm  状态机实例指针
+ * @return MOTION_CAN_OK 表示跃迁成功；非 QUICK_STOP 态返回 MOTION_CAN_ERR_INVALID_TRANSITION
+ */
 MotionCan_Status_t MotionCan_SmOnQuickStopDone(MotionCan_StateMachine_t *sm);
+
+/**
+ * @brief  查询状态机当前是否处于允许消费 RPDO 运动指令的 OP_ENABLED 状态
+ * @param  sm  状态机实例只读指针（NULL 返回 false）
+ * @return true 表示处于 MOTION_CAN_STATE_OP_ENABLED；false 表示禁止响应运动控制帧
+ */
 bool MotionCan_SmAllowsRpdoControl(const MotionCan_StateMachine_t *sm);
+
+/**
+ * @brief  查询状态机当前是否处于安全封波态（INIT / IDLE / FAULT_LATCHED 或空指针）
+ * @param  sm  状态机实例只读指针（NULL 按故障安全返回 true）
+ * @return true 表示处于安全封波态；false 表示处于开波或运动阶段
+ */
 bool MotionCan_SmIsSafeDisabled(const MotionCan_StateMachine_t *sm);
 
 #endif /* MOTION_CAN_PROTO_H */

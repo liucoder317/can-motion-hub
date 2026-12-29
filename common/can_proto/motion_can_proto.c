@@ -10,6 +10,7 @@ static void put_u16_le(uint8_t *dst, uint16_t value)
     dst[1] = (uint8_t)((value >> 8U) & 0xFFU);
 }
 
+/* 小端序读取 16-bit 无符号整数 */
 static uint16_t get_u16_le(const uint8_t *src)
 {
     return (uint16_t)(((uint16_t)src[0]) | ((uint16_t)src[1] << 8U));
@@ -21,6 +22,7 @@ static void put_i16_le(uint8_t *dst, int16_t value)
     put_u16_le(dst, (uint16_t)value);
 }
 
+/* 小端序读取 16-bit 有符号整数（经无符号中转避免未定义行为） */
 static int16_t get_i16_le(const uint8_t *src)
 {
     return (int16_t)get_u16_le(src);
@@ -35,6 +37,7 @@ static void put_u32_le(uint8_t *dst, uint32_t value)
     dst[3] = (uint8_t)((value >> 24U) & 0xFFU);
 }
 
+/* 小端序读取 32-bit 无符号整数 */
 static uint32_t get_u32_le(const uint8_t *src)
 {
     return ((uint32_t)src[0]) |
@@ -63,7 +66,15 @@ static bool is_valid_stepper_freq(MotionCan_StepperMode_t mode, uint16_t max_fre
            (max_freq_hz <= MOTION_CAN_STEPPER_FREQ_MAX_HZ);
 }
 
-/* 内部辅助：单精度浮点严格范围校验 + 四舍五入无符号量化 */
+/**
+ * @brief  校验单精度浮点值位于 [min_val, max_val] 内并四舍五入线性量化为 bits 位无符号整数
+ * @param  value          待量化浮点物理量
+ * @param  min_val        量程下界
+ * @param  max_val        量程上界（须 > min_val）
+ * @param  bits           量化位宽，单位：bit（如 12 或 16）
+ * @param  out_quantized  输出量化后的无符号整数指针（范围 [0, 2^bits - 1]）
+ * @return MOTION_CAN_OK 表示量化成功；非有限或越界时返回 MOTION_CAN_ERR_OUT_OF_RANGE
+ */
 static MotionCan_Status_t float_to_uint_checked(float value,
                                                 float min_val,
                                                 float max_val,
@@ -89,7 +100,14 @@ static MotionCan_Status_t float_to_uint_checked(float value,
     return MOTION_CAN_OK;
 }
 
-/* 内部辅助：无符号整数反量化为单精度浮点 */
+/**
+ * @brief  将 bits 位无符号量化整数线性反量化回 [min_val, max_val] 单精度浮点物理量
+ * @param  quantized  量化后的无符号整数（范围 [0, 2^bits - 1]）
+ * @param  min_val    量程下界
+ * @param  max_val    量程上界
+ * @param  bits       量化位宽，单位：bit
+ * @return 还原后的单精度浮点物理量
+ */
 static float uint_to_float(uint32_t quantized, float min_val, float max_val, uint8_t bits)
 {
     const uint32_t max_q = (1UL << bits) - 1UL;
@@ -314,6 +332,7 @@ MotionCan_Status_t MotionCan_DecodeMitCmd(const uint8_t *data,
     return MOTION_CAN_OK;
 }
 
+/* 校验 0x401 单位置控制帧的位置幅值（±1000000 mrad）与限速（0 或 [10, 20944] 0.01 rad/s）合法性 */
 static bool valid_position(const MotionCan_PosCmdFrame_t *frame)
 {
     const uint16_t speed = frame->max_vel_crad_s;
