@@ -24,6 +24,47 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends cppcheck
 
-      - name: Run all host C suites, generated-tree tests and Cppcheck gates
-        shell: pwsh
-        run: pwsh -NoProfile -File tests/run_tests.ps1
+      - name: Build and run all 10 host C test suites
+        shell: bash
+        run: |
+          set -euo pipefail
+          BUILD_DIR="${RUNNER_TEMP}/can_hub_tests"
+          mkdir -p "${BUILD_DIR}"
+
+          PROTO="common/can_proto/motion_can_proto.c"
+          HUB="master-g0b1/App/hub_master.c"
+          CAN="master-g0b1/Bsp/bsp_can_g0_core.c"
+          F4_SAFETY="slave-f405/Bsp/bsp_safety_f4_core.c"
+          F4_MOTION="slave-f405/App/stepper_motion.c"
+          F4_CAN="slave-f405/Bsp/bsp_can_f4_core.c"
+          F4_SLAVE="slave-f405/App/slave_stepper.c"
+
+          FLAGS=(
+            -std=c11 -Wall -Wextra -Wdouble-promotion -Werror -UNDEBUG -DHOST_TEST
+            -Icommon/can_proto -Imaster-g0b1/App -Imaster-g0b1/Bsp
+            -Islave-f405/App -Islave-f405/Bsp -Itests/registers
+          )
+
+          run_suite() {
+            local name="$1"
+            shift
+            echo "[GCC] ${name}"
+            gcc "${FLAGS[@]}" "tests/${name}.c" "$@" -o "${BUILD_DIR}/${name}" -lm
+            "${BUILD_DIR}/${name}"
+          }
+
+          run_suite test_dual                "${PROTO}" "${HUB}" "${CAN}"
+          run_suite test_f4_app              "${PROTO}" "${HUB}" "${F4_SAFETY}" "${F4_MOTION}" "${F4_CAN}" "${F4_SLAVE}"
+          run_suite test_can_proto           "${PROTO}"
+          run_suite test_hub_master          "${PROTO}" "${HUB}"
+          run_suite test_bsp_can_g0_logic    "${PROTO}" "${CAN}" "${HUB}"
+          run_suite test_bsp_safety_f4       "${F4_SAFETY}"
+          run_suite test_stepper_motion      "${F4_MOTION}"
+          run_suite test_bsp_can_f4_logic    "${F4_CAN}"
+          run_suite test_slave_stepper       "${PROTO}" "${F4_SAFETY}" "${F4_MOTION}" "${F4_CAN}" "${F4_SLAVE}"
+          run_suite test_property_invariants "${PROTO}" "${HUB}" "${F4_SAFETY}"
+
+      - name: Run generated-tree regression and repository Cppcheck gates
+        run: |
+          python3 -B -X utf8 tests/test_repo.py
+          python3 -B -X utf8 tools/check_repo.py
