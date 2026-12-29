@@ -1,5 +1,7 @@
 # can-motion-hub · 异构多轴 CAN 运动控制与安全联锁中枢
 
+[![Host CI](https://github.com/liucoder317/can-motion-hub/actions/workflows/ci.yml/badge.svg)](https://github.com/liucoder317/can-motion-hub/actions/workflows/ci.yml)
+
 > [!IMPORTANT]
 > **产品定位**：面向具身机器人“旋转关节 + 直线滑台”多轴协同，基于 **`FreeRTOS`** 与 **`Classic CAN 500 kbps`** 搭建一主两从三板异构组网（`STM32G0B1` 主站统一编排 `G431` FOC 旋转伺服与 `F405` 隔离闭环步进滑台），聚焦多任务确定性调度、高负载硬抢占急停与跨节点故障互锁。
 >
