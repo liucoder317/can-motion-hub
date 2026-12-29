@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="920" height="104" viewBox="0 0 920 104" role="img" aria-label="can-motion-hub 核心三板联调指标">
+<style>.val{font-family:Cascadia Code,JetBrains Mono,Consolas,Microsoft YaHei,sans-serif;font-weight:700}.lbl{font-family:Microsoft YaHei,PingFang SC,HarmonyOS Sans SC,Segoe UI,sans-serif;font-weight:600}.sub{font-family:Microsoft YaHei,PingFang SC,HarmonyOS Sans SC,Segoe UI,sans-serif;font-weight:400}</style>
+<rect x="3" y="4" width="221" height="96" rx="6" fill="#FFFFFF" stroke="#D8E0E8" stroke-width="1"/>
+<rect x="4" y="4" width="219" height="4" rx="2" fill="#0052D9"/>
+<text x="113.5" y="28" text-anchor="middle" class="lbl" font-size="11.5" fill="#475569">80% 负载 100 轮急停</text>
+<text x="113.5" y="58" text-anchor="middle" class="val" font-size="19" fill="#0052D9">≤ 400.2 µs</text>
+<text x="113.5" y="82" text-anchor="middle" class="sub" font-size="11" fill="#526071">G431 400 / F405 380 µs（≤ 1 ms）</text>
+<rect x="234" y="4" width="221" height="96" rx="6" fill="#FFFFFF" stroke="#D8E0E8" stroke-width="1"/>
+<rect x="235" y="4" width="219" height="4" rx="2" fill="#0F5C66"/>
+<text x="344.5" y="28" text-anchor="middle" class="lbl" font-size="11.5" fill="#475569">并发实时与总线长稳</text>
+<text x="344.5" y="58" text-anchor="middle" class="val" font-size="19" fill="#0F5C66">0 错 / 0 超时</text>
+<text x="344.5" y="82" text-anchor="middle" class="sub" font-size="11" fill="#526071">399 万拍 ≤ 28.08 µs · 39 万帧长稳</text>
+<rect x="465" y="4" width="221" height="96" rx="6" fill="#FFFFFF" stroke="#D8E0E8" stroke-width="1"/>
+<rect x="466" y="4" width="219" height="4" rx="2" fill="#9C4A12"/>
+<text x="575.5" y="28" text-anchor="middle" class="lbl" font-size="11.5" fill="#475569">跨节点互锁与冷启动</text>
+<text x="575.5" y="58" text-anchor="middle" class="val" font-size="19" fill="#9C4A12">6 ms 同步锁存</text>
+<text x="575.5" y="82" text-anchor="middle" class="sub" font-size="11" fill="#526071">断电双向互锁 · 防 ABA 两步解锁</text>
+<rect x="696" y="4" width="221" height="96" rx="6" fill="#FFFFFF" stroke="#D8E0E8" stroke-width="1"/>
+<rect x="697" y="4" width="219" height="4" rx="2" fill="#146C43"/>
+<text x="806.5" y="28" text-anchor="middle" class="lbl" font-size="11.5" fill="#475569">闭环步进与工程门禁</text>
+<text x="806.5" y="58" text-anchor="middle" class="val" font-size="19" fill="#146C43">±1–2 步 · 0W</text>
+<text x="806.5" y="82" text-anchor="middle" class="sub" font-size="11" fill="#526071">复触回零 0 误差 · 9 套单测全过</text>
+</svg>
