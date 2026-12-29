@@ -5,7 +5,12 @@
 >
 > 🔗 **配套旋转关节仓**：[foc-joint-servo](https://github.com/liucoder317/foc-joint-servo)（逐字节共用 `common/can_proto/`） · **在线交互**：[三板 3D 拓扑评审](https://liucoder317.github.io/demos/can-3board-review.html) · **协议与日志**：[共享 CAN 协议 v1](docs/can_bus_protocol_v1.md) · [三板完整台架日志](docs/test-log.md)
 
-![can-motion-hub 核心三板联调指标](docs/assets/can_kpi_strip.svg)
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/can_kpi_v2_dark.svg">
+    <img alt="can-motion-hub 核心三板联调指标" src="docs/assets/can_kpi_v2_light.svg" width="100%">
+  </picture>
+</p>
 
 ![三板 75～80% 负载 100 轮双轴急停切力矩延迟分布、G431 399 万拍全 ISR 预算与三板栈水位](docs/assets/03_estop_and_isr_benchmarks.png)
 

@@ -1,0 +1,50 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="880" height="136" viewBox="0 0 880 136" role="img" aria-label="can-motion-hub 核心三板联调指标">
+<g>
+  <rect x="3" y="4" width="211" height="128" rx="10" fill="#161B22" stroke="#30363D"/>
+  <rect x="4" y="4" width="209" height="3.5" rx="2" fill="#79C0FF"/>
+  <text x="17" y="29" font-family="HarmonyOS Sans SC, PingFang SC, Microsoft YaHei, Segoe UI, sans-serif" font-size="11.5" font-weight="600" fill="#8B949E">80% 负载急停</text>
+  <rect x="180" y="14" width="22" height="22" rx="6" fill="#12243D" stroke="#244D85"/>
+  <g transform="translate(184,18)" fill="none" stroke="#79C0FF" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M8 1.5L3 8h4l-1 4.5L11 6H7z"/></g>
+  <text x="17" y="66" font-family="Cascadia Code, JetBrains Mono, Consolas, Microsoft YaHei, monospace" font-size="21" font-weight="700" fill="#F0F6FC">≤ 400.2 µs</text>
+  <text x="17" y="88" font-family="HarmonyOS Sans SC, PingFang SC, Microsoft YaHei, Segoe UI, sans-serif" font-size="11" fill="#8B949E">G431 400 / F405 380 µs</text>
+  <rect x="17" y="100" width="183" height="22" rx="11" fill="#12243D" stroke="#244D85"/>
+  <circle cx="29" cy="111" r="3" fill="#79C0FF"/>
+  <text x="38" y="115" font-family="HarmonyOS Sans SC, PingFang SC, Microsoft YaHei, Segoe UI, sans-serif" font-size="10.8" font-weight="600" fill="#79C0FF">100/100 轮 · 0 超标</text>
+</g>
+<g>
+  <rect x="224" y="4" width="211" height="128" rx="10" fill="#161B22" stroke="#30363D"/>
+  <rect x="225" y="4" width="209" height="3.5" rx="2" fill="#56D4DD"/>
+  <text x="238" y="29" font-family="HarmonyOS Sans SC, PingFang SC, Microsoft YaHei, Segoe UI, sans-serif" font-size="11.5" font-weight="600" fill="#8B949E">并发实时与长稳</text>
+  <rect x="401" y="14" width="22" height="22" rx="6" fill="#102A2E" stroke="#1E5B63"/>
+  <g transform="translate(405,18)" fill="none" stroke="#56D4DD" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="7" cy="7" r="5.5"/><path d="M7 4v3.2l2.2 1.3"/></g>
+  <text x="238" y="66" font-family="Cascadia Code, JetBrains Mono, Consolas, Microsoft YaHei, monospace" font-size="21" font-weight="700" fill="#F0F6FC">0 错 / 0 超</text>
+  <text x="238" y="88" font-family="HarmonyOS Sans SC, PingFang SC, Microsoft YaHei, Segoe UI, sans-serif" font-size="11" fill="#8B949E">399 万拍 ≤ 28.08 · 39 万帧</text>
+  <rect x="238" y="100" width="183" height="22" rx="11" fill="#102A2E" stroke="#1E5B63"/>
+  <circle cx="250" cy="111" r="3" fill="#56D4DD"/>
+  <text x="259" y="115" font-family="HarmonyOS Sans SC, PingFang SC, Microsoft YaHei, Segoe UI, sans-serif" font-size="10.8" font-weight="600" fill="#56D4DD">12 MS/s 直采验证</text>
+</g>
+<g>
+  <rect x="445" y="4" width="211" height="128" rx="10" fill="#161B22" stroke="#30363D"/>
+  <rect x="446" y="4" width="209" height="3.5" rx="2" fill="#F0B45A"/>
+  <text x="459" y="29" font-family="HarmonyOS Sans SC, PingFang SC, Microsoft YaHei, Segoe UI, sans-serif" font-size="11.5" font-weight="600" fill="#8B949E">跨节点安全互锁</text>
+  <rect x="622" y="14" width="22" height="22" rx="6" fill="#2E1E0F" stroke="#6B421B"/>
+  <g transform="translate(626,18)" fill="none" stroke="#F0B45A" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M7 1.5l4.5 2v3.5c0 2.8-1.9 4.7-4.5 5.5-2.6-.8-4.5-2.7-4.5-5.5V3.5z"/></g>
+  <text x="459" y="66" font-family="Cascadia Code, JetBrains Mono, Consolas, Microsoft YaHei, monospace" font-size="21" font-weight="700" fill="#F0F6FC">6 ms 锁存</text>
+  <text x="459" y="88" font-family="HarmonyOS Sans SC, PingFang SC, Microsoft YaHei, Segoe UI, sans-serif" font-size="11" fill="#8B949E">断电双向互锁 · 防 ABA</text>
+  <rect x="459" y="100" width="183" height="22" rx="11" fill="#2E1E0F" stroke="#6B421B"/>
+  <circle cx="471" cy="111" r="3" fill="#F0B45A"/>
+  <text x="480" y="115" font-family="HarmonyOS Sans SC, PingFang SC, Microsoft YaHei, Segoe UI, sans-serif" font-size="10.8" font-weight="600" fill="#F0B45A">冷重启 2 s 不自启</text>
+</g>
+<g>
+  <rect x="666" y="4" width="211" height="128" rx="10" fill="#161B22" stroke="#30363D"/>
+  <rect x="667" y="4" width="209" height="3.5" rx="2" fill="#56D364"/>
+  <text x="680" y="29" font-family="HarmonyOS Sans SC, PingFang SC, Microsoft YaHei, Segoe UI, sans-serif" font-size="11.5" font-weight="600" fill="#8B949E">闭环步进与门禁</text>
+  <rect x="843" y="14" width="22" height="22" rx="6" fill="#112B1E" stroke="#1F5E3B"/>
+  <g transform="translate(847,18)" fill="none" stroke="#56D364" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 7.5l3 3 6-6"/></g>
+  <text x="680" y="66" font-family="Cascadia Code, JetBrains Mono, Consolas, Microsoft YaHei, monospace" font-size="21" font-weight="700" fill="#F0F6FC">±1–2步 · 0W</text>
+  <text x="680" y="88" font-family="HarmonyOS Sans SC, PingFang SC, Microsoft YaHei, Segoe UI, sans-serif" font-size="11" fill="#8B949E">复触回零 0 误差 · 9 套单测</text>
+  <rect x="680" y="100" width="183" height="22" rx="11" fill="#112B1E" stroke="#1F5E3B"/>
+  <circle cx="692" cy="111" r="3" fill="#56D364"/>
+  <text x="701" y="115" font-family="HarmonyOS Sans SC, PingFang SC, Microsoft YaHei, Segoe UI, sans-serif" font-size="10.8" font-weight="600" fill="#56D364">双板 Keil 0E / 0W</text>
+</g>
+</svg>
