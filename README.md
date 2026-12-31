@@ -14,6 +14,12 @@
   </picture>
 </p>
 
+### 三板真机联动与 0x000 急停安全锁存实拍
+
+![三板异构多轴 CAN 真机联动与急停撤力矩锁存实拍预览](docs/assets/can_3board_demo_preview.gif)
+
+<sub>实拍展示：G0B1 主站调度 F405 隔离步进滑台与 G431 旋转 FOC 关节联动，抬臂约 93° 保持后下发 `0x000` 急停瞬间撤力矩垂落锁存，未解除急停拒收 `reset`，两步解锁回 `IDLE`（演示固件为 M2 冻结版 + G431 M3 标定兼容版，仅作功能与安全门禁直观演示，不替代下方 M2 100 轮 75～80% 负载严格时延实测）。</sub>
+
 ![三板 75～80% 负载 100 轮双轴急停切力矩延迟分布、G431 399 万拍全 ISR 预算与三板栈水位](docs/assets/03_estop_and_isr_benchmarks.png)
 
 ---
@@ -62,6 +68,8 @@
 
 ![三板异构多轴 CAN 500 kbps 物理拓扑与 11-bit 硬件仲裁优先级](docs/assets/01_can_3board_topology.png)
 
+![三板异构多轴 CAN 500 kbps 实拍硬件台架（左：42EM64 + G431 FOC；中：直线步进滑台；右：F405 隔离从站 + G0B1 主站）](docs/assets/can_3board_bench_real_1080p.jpg)
+
 ---
 
 ## 台架实测总览表（三板联调）
@@ -71,7 +79,7 @@
 | 高负载双轴急停 | G431 **max 400.2 µs** · F405 **max 380.2 µs** | 75～80% 负载 100/100 轮（≤ 1.0 ms），12 MS/s 直采，0 超标 0 错帧 | [实测图](docs/assets/03_estop_and_isr_benchmarks.png) · [日志](docs/test-log.md) |
 | 并发全 ISR 预算 | 399 万拍 **max 28.08 µs**（P95 11.25 µs） | 高负载联调期间同步采 G431 全 ISR（< 50 µs），0 overrun | [实测图](docs/assets/03_estop_and_isr_benchmarks.png) · [日志](docs/test-log.md) |
 | 跨节点故障互锁 | 断电/失联双向锁存 · 冷重启 **6 ms** 同步锁 | 主站停跳双轴独立 300 ms 锁存，重上电 2 s 不自启，须两步解锁 | [状态机图](docs/assets/04_cia402_safety_state_machine.png) · [日志](docs/test-log.md) |
-| 三板联动与栈水位 | 60 s 静默 0 错帧 · **610 fps** 双轴同步定位 | G431 0.011 rad / F405 30.01→9.99 mm；主站任务栈 25% / 36% / 41% | [日志](docs/test-log.md) |
+| 三板联动与栈水位 | 60 s 静默 0 错帧 · **610 fps** 双轴同步定位 | G431 0.011 rad / F405 30.01→9.99 mm；主站任务栈 25% / 36% / 41% | [真机 GIF](docs/assets/can_3board_demo_preview.gif) · [台架实拍](docs/assets/can_3board_bench_real_1080p.jpg) |
 | 闭环步进从站 | 复触回零 **err = 0 step** · 闭环 **±1～2 step** | 1000～5000 Hz 往返；堵转超 200 步封波锁存并清回零标志 | [日志](docs/test-log.md) |
 | 工程门禁与编译 | **9 套**主机 C 单测 · Cppcheck **0 告警** | 双板 Keil 均 **0E / 0W**；54 项链接负例与 16 头文件自包含全过 | [日志](docs/test-log.md) |
 
